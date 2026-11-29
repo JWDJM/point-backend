@@ -10,7 +10,7 @@ import org.springframework.web.bind.annotation.RestController;
 
 import java.util.List;
 
-/** 잔액·내역 조회. 사용자는 JWT(sub) 로 식별한다 (@LoginUser). 경로·응답은 core-service 와 같다 (api/openapi.yaml) */
+/** 잔액·내역 조회. 사용자는 JWT(sub) 로 식별한다 (@LoginUser). 경로·응답은 core-service 에서 이관할 때와 같다 (api/openapi.yaml) */
 @RestController
 @RequestMapping("/api/points")
 public class PointQueryController {

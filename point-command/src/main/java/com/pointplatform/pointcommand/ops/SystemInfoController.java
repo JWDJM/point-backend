@@ -64,6 +64,6 @@ public class SystemInfoController {
         return InstanceInfo.current(SERVICE, Arrays.asList(profiles), drMode, rewardStreamEnabled);
     }
 
-    /** core-service 의 /api/system/info 와 같은 형식 (instance, database, rewardStream) */
+    /** instance, database, rewardStream) */
     public record SystemInfo(InstanceInfo instance, ComponentStatus database, ComponentStatus rewardStream) {}
 }

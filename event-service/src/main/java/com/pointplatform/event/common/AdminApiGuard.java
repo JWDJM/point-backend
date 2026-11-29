@@ -7,7 +7,7 @@ import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 
 /**
- * 운영용 관리자 API(/api/events/admin/**) 보호: X-Admin-Token 헤더를 app.admin.api-token 과 비교한다 (core-service AdminApiGuard 와 같은 방식).
+ * 운영용 관리자 API(/api/events/admin/**) 보호: X-Admin-Token 헤더를 app.admin.api-token 과 비교한다 (user-service AdminApiGuard 와 같은 방식).
  * 호출 주체는 사람이 아니라 event-day 런북(curl)이므로 JWT 사용자 인증과 분리했다.
  * 토큰이 비어 있으면(기본값) 관리자 API 는 항상 403 → 설정하지 않은 환경에서는 사실상 꺼져 있다.
  */

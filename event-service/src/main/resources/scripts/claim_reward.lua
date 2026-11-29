@@ -3,7 +3,7 @@
 -- KEYS[2] = event:{id}:stock        (String) 남은 재고. 키가 없으면 이벤트 미개설/마감
 -- KEYS[3] = event:{id}:winners      (Set)    당첨자 (원장과 대사 기준)
 -- KEYS[4] = event:{id}:amount       (String) 당첨 지급 포인트 (없으면 ARGV[3])
--- KEYS[5] = event:{id}:rewards      (Stream) 보상 기록 → core-service 가 원장에 반영
+-- KEYS[5] = event:{id}:rewards      (Stream) 보상 기록 → point-command 가 원장에 반영
 -- KEYS[6] = event:{id}:ends         (String) 참여 마감 시각 (epoch ms). 키가 없으면 마감 없음 (local open)
 -- ARGV[1] = userId, ARGV[2] = eventId, ARGV[3] = 기본 지급 포인트, ARGV[4] = occurredAt (ISO-8601), ARGV[5] = 현재 시각 (epoch ms)
 -- return: 1 = 당첨, 0 = 낙첨(재고 소진), -1 = 중복 참여, -2 = 이벤트 없음/마감

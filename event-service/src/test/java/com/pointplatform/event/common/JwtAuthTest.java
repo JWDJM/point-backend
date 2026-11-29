@@ -36,7 +36,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
-/** core-service 가 서명한 JWT 를 공개키만으로 검증하고 sub 를 사용자 id 로 쓴다 */
+/** user-service 가 서명한 JWT 를 공개키만으로 검증하고 sub 를 사용자 id 로 쓴다 */
 @WebMvcTest(AttendanceController.class)
 @Import({SecurityConfig.class, LoginUserArgumentResolver.class})
 class JwtAuthTest {

@@ -12,7 +12,7 @@ import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
 
-/** point_wallet / point_ledger 조회 전용 (쿼리는 core-service PointRepository 의 조회와 같다) */
+/** point_wallet / point_ledger 조회 전용 (core-service 에서 이관한 조회 쿼리 그대로) */
 @Repository
 public class PointQueryRepository {
 
