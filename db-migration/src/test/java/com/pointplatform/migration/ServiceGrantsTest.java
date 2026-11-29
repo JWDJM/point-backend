@@ -74,9 +74,10 @@ class ServiceGrantsTest {
     }
 
     @Test
-    void 이행_기간의_app_rw_는_모든_도메인_스키마를_쓸_수_있다() {
-        runAs("app_rw", INSERT_LEDGER);
-        runAs("app_rw", "INSERT INTO users.app_user (email, name_enc) VALUES ('app_rw@test', 'x')");
+    void 퇴역한_app_rw_는_도메인_스키마에_접근할_수_없다() {
+        assertDenied("app_rw", INSERT_LEDGER);
+        assertDenied("app_rw", "SELECT 1 FROM users.app_user");
+        assertDenied("app_rw", "SELECT 1 FROM point.point_wallet");
     }
 
     @Test
