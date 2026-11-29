@@ -2,10 +2,12 @@ package com.pointplatform.user.ops;
 
 import com.pointplatform.common.error.ApiResponse;
 import com.pointplatform.common.ops.ComponentStatus;
+import com.pointplatform.common.ops.DatabaseProbe;
 import com.pointplatform.common.ops.InstanceInfo;
 import com.pointplatform.common.ops.Probes;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
+import org.springframework.context.annotation.Import;
 import org.springframework.core.env.Environment;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
@@ -22,6 +24,7 @@ import java.util.Arrays;
 @RestController
 @RequestMapping("/api/system/user")
 @ConditionalOnProperty(name = "app.ops.enabled", havingValue = "true", matchIfMissing = true)
+@Import(DatabaseProbe.class)   // libs/common — DB 점검 (서비스마다 빈 등록)
 public class UserSystemInfoController {
 
     private static final Duration PROBE_TIMEOUT = Duration.ofSeconds(3);

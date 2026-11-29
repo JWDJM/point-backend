@@ -7,4 +7,8 @@ tasks.named('jar') { enabled = true; archiveClassifier = '' }   // Boot 플러�
 
 dependencies {
     implementation 'org.springframework.boot:spring-boot-starter-security-oauth2-resource-server'   // LoginUserArgumentResolver (JwtAuthenticationToken)
+    compileOnly 'org.springframework.boot:spring-boot-starter-jdbc'   // DatabaseProbe — 쓰는 서비스가 jdbc 를 가진다 (event-service 는 없음)
+    testImplementation 'org.springframework.boot:spring-boot-starter-jdbc'
+    testImplementation 'org.testcontainers:testcontainers-postgresql'
+    testRuntimeOnly 'org.postgresql:postgresql'
 }
