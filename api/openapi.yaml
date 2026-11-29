@@ -183,7 +183,7 @@ paths:
       responses:
         "200":
           description: "DB 가 죽어 있어도 200 — status(UP/DOWN) 로 구분"
-          content: { application/json: { schema: { $ref: "#/components/schemas/PointQuerySystemInfoResponse" } } }
+          content: { application/json: { schema: { $ref: "#/components/schemas/DatabaseServiceSystemInfoResponse" } } }
   /api/system/user/whoami:
     get:
       tags: [ops]
@@ -217,7 +217,7 @@ paths:
       responses:
         "200":
           description: "구성요소가 죽어 있어도 200 — 각 status(UP/DOWN/DISABLED) 로 구분"
-          content: { application/json: { schema: { $ref: "#/components/schemas/CoreServiceSystemInfoResponse" } } }
+          content: { application/json: { schema: { $ref: "#/components/schemas/PointCommandSystemInfoResponse" } } }
   /api/system/point-command/whoami:
     get:
       tags: [ops]
@@ -233,7 +233,7 @@ paths:
       responses:
         "200":
           description: "DB 가 죽어 있어도 200 — status(UP/DOWN) 로 구분"
-          content: { application/json: { schema: { $ref: "#/components/schemas/PointQuerySystemInfoResponse" } } }
+          content: { application/json: { schema: { $ref: "#/components/schemas/DatabaseServiceSystemInfoResponse" } } }
   /api/system/point-query/whoami:
     get:
       tags: [ops]
@@ -426,7 +426,7 @@ components:
             redis(event-service): ping, pingMs, version, mode, role, connectedClients, usedMemory, keys, rewardStreams
             rewardStream(point-command): consumerGroup, streams, length, pending, dlqLength
         error: { type: string, nullable: true }
-    CoreServiceSystemInfoResponse:
+    PointCommandSystemInfoResponse:
       type: object
       properties:
         code: { type: string }
@@ -437,7 +437,7 @@ components:
             instance: { $ref: "#/components/schemas/InstanceInfo" }
             database: { $ref: "#/components/schemas/ComponentStatus" }
             rewardStream: { $ref: "#/components/schemas/ComponentStatus" }
-    PointQuerySystemInfoResponse:
+    DatabaseServiceSystemInfoResponse:
       type: object
       properties:
         code: { type: string }
