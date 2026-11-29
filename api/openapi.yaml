@@ -177,6 +177,7 @@ paths:
         "503": { description: "DB 등 핵심 구성요소 불가 (code=SERVICE_UNAVAILABLE)", content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
   /api/system/info:
     get:
+      deprecated: true   # ADR-0024: /api/system/{서비스}/** 로 이동. 프론트 전환 후 제거 (#23)
       tags: [ops]
       summary: "core-service 인스턴스·DB·원장 반영 Stream 상태 (운영/인프라 검증용, OPS_API_ENABLED=false 면 비활성)"
       security: []
@@ -186,6 +187,7 @@ paths:
           content: { application/json: { schema: { $ref: "#/components/schemas/CoreServiceSystemInfoResponse" } } }
   /api/system/whoami:
     get:
+      deprecated: true   # ADR-0024: /api/system/{서비스}/** 로 이동. 프론트 전환 후 제거 (#23)
       tags: [ops]
       summary: "응답한 core-service 인스턴스 정보만 (부하 분산 확인용, 외부 점검 없음)"
       security: []
@@ -193,6 +195,7 @@ paths:
         "200": { description: 인스턴스, content: { application/json: { schema: { $ref: "#/components/schemas/InstanceInfoResponse" } } } }
   /api/events/system/whoami:
     get:
+      deprecated: true   # ADR-0024: /api/system/{서비스}/** 로 이동. 프론트 전환 후 제거 (#23)
       tags: [ops]
       summary: "응답한 event-service 인스턴스 정보만 (부하 분산 확인용, 외부 점검 없음)"
       security: []
@@ -201,6 +204,7 @@ paths:
         "503": { $ref: "#/components/responses/EventUnavailable" }
   /api/system/ledger:
     get:
+      deprecated: true   # ADR-0024: /api/system/{서비스}/** 로 이동. 프론트 전환 후 제거 (#23)
       tags: [ops]
       summary: "원장 집계 + 전체 사용자 최근 활동 (운영/인프라 검증용)"
       security: []
@@ -208,6 +212,40 @@ paths:
         - { in: query, name: recent, required: false, schema: { type: integer, minimum: 1, maximum: 50, default: 15 } }
       responses:
         "200": { description: 집계, content: { application/json: { schema: { $ref: "#/components/schemas/LedgerStatsResponse" } } } }
+  /api/system/user/info:
+    get:
+      tags: [ops]
+      summary: "user 쪽(현재 core-service) 인스턴스·DB 상태 (운영/인프라 검증용, OPS_API_ENABLED=false 면 비활성). 경로 형식 /api/system/{서비스}/** (ADR-0024)"
+      security: []
+      responses:
+        "200":
+          description: "DB 가 죽어 있어도 200 — status(UP/DOWN) 로 구분"
+          content: { application/json: { schema: { $ref: "#/components/schemas/PointQuerySystemInfoResponse" } } }
+  /api/system/user/whoami:
+    get:
+      tags: [ops]
+      summary: "응답한 user 쪽 인스턴스 정보만 (부하 분산 확인용, 외부 점검 없음)"
+      security: []
+      responses:
+        "200": { description: 인스턴스, content: { application/json: { schema: { $ref: "#/components/schemas/InstanceInfoResponse" } } } }
+  /api/system/event/info:
+    get:
+      tags: [ops]
+      summary: "event-service 인스턴스·Redis 상태 — /api/events/system/info 의 새 경로 (ADR-0024). DR 모드에서는 Gateway 가 maintenance 로 보내 503"
+      security: []
+      responses:
+        "200":
+          description: "구성요소가 죽어 있어도 200 — 각 status 로 구분"
+          content: { application/json: { schema: { $ref: "#/components/schemas/EventSystemInfoResponse" } } }
+        "503": { $ref: "#/components/responses/EventUnavailable" }
+  /api/system/event/whoami:
+    get:
+      tags: [ops]
+      summary: "응답한 event-service 인스턴스 정보만 — /api/events/system/whoami 의 새 경로 (ADR-0024)"
+      security: []
+      responses:
+        "200": { description: 인스턴스, content: { application/json: { schema: { $ref: "#/components/schemas/InstanceInfoResponse" } } } }
+        "503": { $ref: "#/components/responses/EventUnavailable" }
   /api/system/point-command/info:
     get:
       tags: [ops]
@@ -251,6 +289,7 @@ paths:
         "200": { description: 집계, content: { application/json: { schema: { $ref: "#/components/schemas/LedgerStatsResponse" } } } }
   /api/events/system/info:
     get:
+      deprecated: true   # ADR-0024: /api/system/{서비스}/** 로 이동. 프론트 전환 후 제거 (#23)
       tags: [ops]
       summary: "event-service 인스턴스·Redis 상태 (ALB 경로 라우팅을 그대로 탐 / DR 모드에서는 503 EVENT_MAINTENANCE)"
       security: []
