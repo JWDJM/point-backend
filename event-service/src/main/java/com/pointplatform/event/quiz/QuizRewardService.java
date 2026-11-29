@@ -12,7 +12,7 @@ import java.util.List;
 /**
  * 퀴즈 정답 제출 처리 (point-infra ADR-0007·0019).
  * Redis Lua 한 번으로 마감 확인 + 중복 참여 확인 + 재고 차감 + 당첨자 기록 + 보상 기록(XADD event:{id}:rewards)을
- * 원자 처리한다 (DB 락 없음). core-service 가 이 Stream 을 consumer group 으로 읽어 원장에 멱등 반영한다 (비동기).
+ * 원자 처리한다 (DB 락 없음). point-command 가 이 Stream 을 consumer group 으로 읽어 원장에 멱등 반영한다 (비동기).
  * 판정과 기록이 한 스크립트라 "당첨됐는데 보상 기록이 없는" 상태가 생기지 않는다.
  */
 @Service

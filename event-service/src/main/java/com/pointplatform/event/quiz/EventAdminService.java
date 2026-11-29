@@ -13,7 +13,7 @@ import java.util.List;
  * 퀴즈 이벤트 생성·현황 (point-infra ADR-0007·0019).
  * <ul>
  *   <li>운영 생성: id 는 한 번만 쓸 수 있다. 같은 id 를 다시 열면 멱등키(eventId:userId)가 겹쳐 새 당첨이 원장에서 무시된다</li>
- *   <li>이벤트 키는 종료 + 1일에 만료된다. 보상 Stream 은 만료시키지 않는다 (core-service 가 7일 보존 후 정리)</li>
+ *   <li>이벤트 키는 종료 + 1일에 만료된다. 보상 Stream 은 만료시키지 않는다 (point-command 가 7일 보존 후 정리)</li>
  * </ul>
  */
 @Service
@@ -56,7 +56,7 @@ public class EventAdminService {
         redis.delete(List.of(EventKeys.participants(eventId), EventKeys.winners(eventId), EventKeys.ends(eventId)));
         // amount 를 먼저 둔다: stock 키가 생기는 순간부터 참여가 열리므로, 그 사이 당첨자가 기본 금액으로 지급되지 않게
         redis.opsForValue().set(EventKeys.amount(eventId), String.valueOf(amount));
-        // 보상 Stream 을 먼저 등록한다: 참여가 열린 뒤에는 core-service 가 이 Stream 을 이미 알고 있어야 한다 (ADR-0019)
+        // 보상 Stream 을 먼저 등록한다: 참여가 열린 뒤에는 point-command 가 이 Stream 을 이미 알고 있어야 한다 (ADR-0019)
         redis.opsForSet().add(EventKeys.REWARD_STREAMS, EventKeys.rewards(eventId));
         redis.opsForValue().set(EventKeys.stock(eventId), String.valueOf(stock));
         return status(eventId);

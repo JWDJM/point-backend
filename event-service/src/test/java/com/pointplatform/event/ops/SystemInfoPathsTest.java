@@ -20,7 +20,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
-/** 운영 API 를 새 경로(/api/system/event/**, ADR-0024)와 옛 경로(/api/events/system/**) 모두 인증 없이 같은 응답으로 제공 (이행 기간) */
+/** 운영 API 는 /api/system/event/** (ADR-0024) 로만 인증 없이 제공 — 옛 경로 /api/events/system/** 는 제거됨 */
 @WebMvcTest(SystemInfoController.class)
 @Import({SecurityConfig.class, LoginUserArgumentResolver.class})
 class SystemInfoPathsTest {
@@ -40,15 +40,19 @@ class SystemInfoPathsTest {
     @MockitoBean RedisProbe redisProbe;
 
     @Test
-    void 새_경로와_옛_경로가_같은_응답() throws Exception {
+    void 새_경로는_인증_없이_응답한다() throws Exception {
         when(redisProbe.check()).thenReturn(Map.of("version", "7"));
-        for (String base : new String[]{"/api/system/event", "/api/events/system"}) {
-            mvc.perform(get(base + "/whoami"))
-                    .andExpect(status().isOk())
-                    .andExpect(jsonPath("$.data.service").value("event-service"));
-            mvc.perform(get(base + "/info"))
-                    .andExpect(status().isOk())
-                    .andExpect(jsonPath("$.data.redis.status").value("UP"));
-        }
+        mvc.perform(get("/api/system/event/whoami"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.service").value("event-service"));
+        mvc.perform(get("/api/system/event/info"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.redis.status").value("UP"));
+    }
+
+    @Test
+    void 옛_경로는_더_이상_없다() throws Exception {
+        // 인증이 필요한 경로로 떨어진다 (공개 경로에서 빠짐) → 401
+        mvc.perform(get("/api/events/system/whoami")).andExpect(status().isUnauthorized());
     }
 }

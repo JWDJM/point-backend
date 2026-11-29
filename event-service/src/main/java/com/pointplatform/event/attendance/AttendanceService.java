@@ -18,7 +18,7 @@ import java.util.List;
  * 출석체크 (1일 1회, KST 기준, point-infra ADR-0007·0019).
  * Lua 한 번으로 Bitmap attendance:{yyyyMMdd} 의 offset=userId 비트를 세우고(SETBIT 이전 값으로 중복 판정),
  * 처음 출석이면 같은 스크립트에서 보상 기록(XADD attendance:{yyyyMMdd}:rewards)을 남긴다.
- * core-service 가 이 Stream 을 읽어 원장에 멱등 반영한다 (idempotencyKey = attendance-yyyyMMdd:userId).
+ * point-command 가 이 Stream 을 읽어 원장에 멱등 반영한다 (idempotencyKey = attendance-yyyyMMdd:userId).
  */
 @Service
 public class AttendanceService {
