@@ -1,7 +1,6 @@
-package com.pointplatform.pointquery.ops;
+package com.pointplatform.common.ops;
 
 import org.springframework.jdbc.core.JdbcTemplate;
-import org.springframework.stereotype.Component;
 
 import java.math.BigDecimal;
 import java.time.OffsetDateTime;
@@ -15,8 +14,10 @@ import java.util.Map;
  * - heartbeatLagSeconds : public.dr_heartbeat 갱신 후 경과 시간.
  *     RDS pg_cron 이 1초마다 갱신하고 논리 복제로 넘어오므로 (ADR-0020) DR 쪽에서 이 값 ≈ 복제 지연(RPO). 로컬은 갱신 주체가 없어 계속 커진다.
  * 표준 PostgreSQL 함수만 사용한다 (RDS / Cloud SQL 공통).
+ *
+ * DB 를 쓰는 서비스(user-service·point-command·point-query)가 운영 API 컨트롤러에서 {@code @Import(DatabaseProbe.class)} 로 빈 등록한다.
+ * 자동 설정으로 두지 않는 이유: DB 를 쓰지 않는 event-service 에 JDBC 의존을 강요하지 않으려고 (libs/common 은 JDBC 를 compileOnly 로만 안다).
  */
-@Component
 public class DatabaseProbe {
 
     private final JdbcTemplate jdbc;
