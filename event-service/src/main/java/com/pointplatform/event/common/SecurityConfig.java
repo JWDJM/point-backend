@@ -46,7 +46,7 @@ public class SecurityConfig {
                 .csrf(csrf -> csrf.disable())   // 쿠키 인증 없음 (Bearer 전용)
                 .sessionManagement(s -> s.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
                 .authorizeHttpRequests(auth -> auth
-                        .requestMatchers("/api/events/system/**", "/actuator/**", "/error").permitAll()
+                        .requestMatchers("/api/system/event/**", "/api/events/system/**", "/actuator/**", "/error").permitAll()
                         .requestMatchers("/api/events/admin/**").permitAll()   // AdminApiGuard 가 토큰 확인
                         .requestMatchers("/api/events/*/status").permitAll()
                         // LocalEventAdminController (@Profile("local")) — 운영에는 핸들러가 없어 404

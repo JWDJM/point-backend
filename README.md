@@ -32,7 +32,7 @@ docker compose up -d                      # PostgreSQL, Redis
 | 퀴즈 선착순 (Redis Lua: 마감·중복·재고 원자 처리) | ✅ |
 | 퀴즈 당첨·출석 보상 → Redis Stream → core-service consumer group → 원장 멱등 반영 (즉시, point-infra ADR-0018·0019) | ✅ |
 | 로컬 데모 데이터 / 데모 이벤트 자동 생성 | ✅ (`local` 프로필) |
-| 운영·인프라 검증 API (`/api/system/{info,whoami,ledger}`, `/api/system/point-query/{info,whoami,ledger}`, `/api/system/point-command/{info,whoami}`, `/api/events/system/{info,whoami}`) — Pod·DB·Redis·원장 반영 Stream 상태, 원장 집계 | ✅ (`OPS_API_ENABLED=false` 로 끔) |
+| 운영·인프라 검증 API (`/api/system/{info,whoami,ledger}`, `/api/system/point-query/{info,whoami,ledger}`, `/api/system/point-command/{info,whoami}`, `/api/system/user/{info,whoami}`, `/api/system/event/{info,whoami}` — 옛 경로 `/api/system/{info,whoami,ledger}`·`/api/events/system/*` 는 deprecated (#23 에서 제거), `/api/events/system/{info,whoami}`) — Pod·DB·Redis·원장 반영 Stream 상태, 원장 집계 | ✅ (`OPS_API_ENABLED=false` 로 끔) |
 | 회원가입·로그인 (JWT RS256 access token + HttpOnly refresh 쿠키, rotation) — event-service 는 공개키로 자체 검증 | ✅ |
 | 자산조회, 고객센터, 대기열 | ⏳ |
 | DLQ, 대사 배치, Testcontainers 통합 테스트 | ⏳ |

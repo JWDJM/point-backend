@@ -18,7 +18,8 @@ import java.util.Arrays;
  * TODO(#이슈): JWT 도입 시 관리자 권한으로 제한
  */
 @RestController
-@RequestMapping("/api/events/system")
+// /api/system/event/** 는 모든 서비스 공통 형식 /api/system/{서비스}/** (ADR-0024). /api/events/system/** 는 프론트 전환 후 제거 (#23)
+@RequestMapping({"/api/system/event", "/api/events/system"})
 @ConditionalOnProperty(name = "app.ops.enabled", havingValue = "true", matchIfMissing = true)
 public class SystemInfoController {
 

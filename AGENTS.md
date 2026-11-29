@@ -228,7 +228,7 @@ Spring Boot 백엔드. `core-service`(user/asset/point/cs, :8080), `point-comman
 
 ## 설정 / 시크릿
 - JWT 키, 관리자 API 토큰(`app.admin.api-token`, 헤더 `X-Admin-Token`, `/api/admin/**`) 등 시크릿은 환경 변수로만 주입한다. `local` 프로필의 데모 값을 다른 프로필에 복사하지 않는다.
-- 운영·인프라 검증 API(`/api/system/**`, `/api/events/system/**`)는 `OPS_API_ENABLED` 로 끌 수 있어야 한다.
+- 운영·인프라 검증 API 는 **`/api/system/{서비스}/**`** 형식으로 만든다 (ADR-0024 — user·point-command·point-query·event). `OPS_API_ENABLED` 로 끌 수 있어야 한다. 옛 경로(`/api/system/{info,whoami,ledger}`, `/api/events/system/**`)는 이행 중이며 새로 쓰지 않는다.
 
 ## 배포
 - 이미지 태그 bump 는 CI 가 `point-infra` 에 자동 PR 로 올린다. 사람·AI가 `point-infra` 의 이미지 태그를 직접 수정하지 않는다.
