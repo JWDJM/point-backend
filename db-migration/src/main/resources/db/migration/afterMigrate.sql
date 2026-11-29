@@ -36,12 +36,13 @@ BEGIN
     IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'point_query') THEN GRANT SELECT ON public.dr_heartbeat TO point_query; END IF;
   END IF;
 
-  -- 이행 기간: user-service(옛 core-service) 배포가 아직 쓰는 app_rw. point_migrator 가 새로 만든 테이블에도 접근해야 한다.
-  -- 배포가 서비스별 계정으로 바뀌면(point-infra#60) app_rw 와 함께 이 블록을 지운다
+  -- 퇴역 계정 app_rw (옛 core-service, point-infra#60 이후 어떤 서비스도 쓰지 않음): 남아 있으면 권한을 회수한다.
+  -- 계정 삭제(REASSIGN OWNED → DROP ROLE)는 운영자가 수동으로 한다 (point-infra scripts/db/app-roles.sql 4번 주석).
+  -- app_rw 가 소유한 옛 객체는 소유자 권한이 남으므로 REASSIGN OWNED 전까지는 완전히 막히지 않는다.
   IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'app_rw') AND current_user <> 'app_rw' THEN
-    GRANT USAGE ON SCHEMA users, asset, point, cs TO app_rw;
-    GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA users, asset, point, cs TO app_rw;
-    GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA users, asset, point, cs TO app_rw;
+    REVOKE ALL ON ALL TABLES IN SCHEMA users, asset, point, cs FROM app_rw;
+    REVOKE ALL ON ALL SEQUENCES IN SCHEMA users, asset, point, cs FROM app_rw;
+    REVOKE ALL ON SCHEMA users, asset, point, cs FROM app_rw;
   END IF;
 END
 $$;

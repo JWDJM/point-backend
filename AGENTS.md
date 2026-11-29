@@ -227,7 +227,7 @@ Spring Boot 백엔드. `user-service`(회원·인증·JWT 발급, :8080), `point
 - `libs/common` 은 서비스 공통 라이브러리다 (point-infra ADR-0024). **도메인 로직·도메인 에러 코드를 넣지 않는다.** 도메인 에러 코드는 각 서비스가 `ErrorCode` 인터페이스를 구현한 enum 으로 갖는다 (예: `PointErrorCode`). 공통 코드(`CommonErrorCode`)를 추가·변경하면 모든 서비스 응답에 영향이 있으므로 단독 PR 로 한다.
 
 ## 설정 / 시크릿
-- JWT 키, 관리자 API 토큰(`app.admin.api-token`, 헤더 `X-Admin-Token`, `/api/admin/**`) 등 시크릿은 환경 변수로만 주입한다. `local` 프로필의 데모 값을 다른 프로필에 복사하지 않는다.
+- JWT 키, 관리자 API 토큰(event-service `app.admin.api-token`, 헤더 `X-Admin-Token`, `/api/events/admin/**`) 등 시크릿은 환경 변수로만 주입한다. `local` 프로필의 데모 값을 다른 프로필에 복사하지 않는다.
 - 운영·인프라 검증 API 는 **`/api/system/{서비스}/**`** 형식으로 만든다 (ADR-0024 — user·point-command·point-query·event). `OPS_API_ENABLED` 로 끌 수 있어야 한다.
 
 ## 배포
