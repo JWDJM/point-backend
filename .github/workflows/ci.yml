@@ -65,34 +65,70 @@ jobs:
         env: { AR_TOKEN: "${{ steps.gcp.outputs.access_token }}" }
         run: echo "$AR_TOKEN" | docker login -u oauth2accesstoken --password-stdin "https://${AR_LOCATION}-docker.pkg.dev"
       # 이중 푸시 (ADR-0010: DR 경로가 AWS 를 참조하지 않도록 GCP 에도 같은 이미지를 둔다)
-      # 저장소가 IMMUTABLE 이라 같은 태그를 다시 push 하면 실패한다 → Re-run 시 이미 있는 태그는 건너뛴다
-      - name: ECR push
-        if: steps.ecr.outcome == 'success'
+      # 저장소가 IMMUTABLE 이고 Re-run 시 다시 빌드한 이미지는 내용이 다를 수 있다 (베이스 이미지 태그가 가변).
+      # → 한 번만 push 하고 나머지는 레지스트리 간 복사해서, 두 곳이 항상 같은 digest 를 갖게 한다.
+      #   - 어디에도 없음: 새 빌드를 첫 대상(AR)에 push → 다른 대상(ECR)으로 복사
+      #   - 한쪽에만 있음(이전 실행이 중간에 실패): 이미 있는 이미지를 복사, 새 빌드는 push 하지 않음
+      #   - 양쪽에 있음: digest 가 다르면 실패
+      - name: 이중 push (ECR + Artifact Registry)
+        if: steps.ecr.outcome == 'success' || steps.gcp.outcome == 'success'
         env:
-          REGISTRY: ${{ steps.ecr.outputs.registry }}
           SRC: ${{ matrix.module }}:${{ steps.meta.outputs.tag }}
-        run: |
-          DST="${REGISTRY}/${SRC}"
-          if docker manifest inspect "$DST" > /dev/null 2>&1; then
-            echo "이미 있음, 건너뜀: ${SRC} (ECR)"; exit 0
-          fi
-          docker tag "$SRC" "$DST"
-          docker push "$DST"
-      - name: Artifact Registry push
-        if: steps.gcp.outcome == 'success'
-        env:
+          ECR_ON: ${{ steps.ecr.outcome == 'success' }}
+          ECR_REGISTRY: ${{ steps.ecr.outputs.registry }}
+          AR_ON: ${{ steps.gcp.outcome == 'success' }}
           GCP_PROJECT_ID: ${{ vars.GCP_PROJECT_ID }}
-          SRC: ${{ matrix.module }}:${{ steps.meta.outputs.tag }}
         run: |
-          if [ -z "$GCP_PROJECT_ID" ]; then
-            echo "::error::vars.GCP_PROJECT_ID 가 비어 있습니다"; exit 1
+          set -euo pipefail
+          targets=()
+          if [ "$AR_ON" = "true" ]; then
+            if [ -z "$GCP_PROJECT_ID" ]; then
+              echo "::error::vars.GCP_PROJECT_ID 가 비어 있습니다"; exit 1
+            fi
+            targets+=("${AR_LOCATION}-docker.pkg.dev/${GCP_PROJECT_ID}/point-apps/${SRC}")
           fi
-          DST="${AR_LOCATION}-docker.pkg.dev/${GCP_PROJECT_ID}/point-apps/${SRC}"
-          if docker manifest inspect "$DST" > /dev/null 2>&1; then
-            echo "이미 있음, 건너뜀: ${SRC} (Artifact Registry)"; exit 0
+          if [ "$ECR_ON" = "true" ]; then
+            targets+=("${ECR_REGISTRY}/${SRC}")
           fi
-          docker tag "$SRC" "$DST"
-          docker push "$DST"
+
+          # 태그가 없으면 빈 문자열
+          digest() { docker buildx imagetools inspect "$1" --format '{{.Manifest.Digest}}' 2>/dev/null || true; }
+
+          # 이미 있는 이미지를 기준(REF)으로 삼는다
+          REF=""; REF_DIGEST=""
+          for dst in "${targets[@]}"; do
+            d="$(digest "$dst")"
+            [ -z "$d" ] && continue
+            if [ -z "$REF" ]; then
+              REF="$dst"; REF_DIGEST="$d"
+            elif [ "$d" != "$REF_DIGEST" ]; then
+              echo "::error::${SRC}: 두 레지스트리의 digest 가 다릅니다 (${REF_DIGEST} / ${d})"; exit 1
+            fi
+          done
+
+          if [ -z "$REF" ]; then
+            REF="${targets[0]}"
+            docker tag "$SRC" "$REF"
+            docker push "$REF"
+            REF_DIGEST="$(digest "$REF")"
+          else
+            echo "${SRC}: 이미 push 된 이미지(${REF_DIGEST})를 기준으로 사용, 새 빌드는 push 하지 않음"
+          fi
+
+          for dst in "${targets[@]}"; do
+            [ "$dst" = "$REF" ] && continue
+            [ -n "$(digest "$dst")" ] && continue
+            docker buildx imagetools create --tag "$dst" "$REF"   # 레지스트리 간 복사 (digest 유지)
+          done
+
+          # 최종 확인: 모든 대상이 같은 digest
+          for dst in "${targets[@]}"; do
+            d="$(digest "$dst")"
+            if [ "$d" != "$REF_DIGEST" ]; then
+              echo "::error::${SRC}: digest 확인 실패 (${d:-없음} != ${REF_DIGEST})"; exit 1
+            fi
+          done
+          echo "${SRC}: ${#targets[@]}곳 push 완료 (${REF_DIGEST})"
 
   bump-infra:
     # 배포 결정은 point-infra 에서 (ADR-0012). 이 레포는 태그 bump PR 만 생성한다.
