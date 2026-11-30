@@ -91,8 +91,11 @@ jobs:
             targets+=("${ECR_REGISTRY}/${SRC}")
           fi
 
-          # 태그가 없으면 빈 문자열
-          digest() { docker buildx imagetools inspect "$1" --format '{{.Manifest.Digest}}' 2>/dev/null || true; }
+          # manifest digest 만 출력. printf 로 감싸는 이유: buildx 버전에 따라 '{{.Manifest' 로 시작하는
+          # 형식은 Name·MediaType 이 섞인 보고서로 출력돼 레지스트리마다 문자열이 달라진다
+          digest_strict() { docker buildx imagetools inspect "$1" --format '{{printf "%s" .Manifest.Digest}}'; }
+          # 존재 확인용: 태그가 없으면 빈 문자열
+          digest() { digest_strict "$1" 2>/dev/null || true; }
 
           # 이미 있는 이미지를 기준(REF)으로 삼는다
           REF=""; REF_DIGEST=""
@@ -110,7 +113,7 @@ jobs:
             REF="${targets[0]}"
             docker tag "$SRC" "$REF"
             docker push "$REF"
-            REF_DIGEST="$(digest "$REF")"
+            REF_DIGEST="$(digest_strict "$REF")"
           else
             echo "${SRC}: 이미 push 된 이미지(${REF_DIGEST})를 기준으로 사용, 새 빌드는 push 하지 않음"
           fi
@@ -118,12 +121,16 @@ jobs:
           for dst in "${targets[@]}"; do
             [ "$dst" = "$REF" ] && continue
             [ -n "$(digest "$dst")" ] && continue
-            docker buildx imagetools create --tag "$dst" "$REF"   # 레지스트리 간 복사 (digest 유지)
+            # --prefer-index=false: 단일 manifest 를 index 로 감싸지 않고 그대로 복사 (digest 유지)
+            docker buildx imagetools create --prefer-index=false --tag "$dst" "$REF"
           done
 
-          # 최종 확인: 모든 대상이 같은 digest
+          # 최종 확인: 모든 대상이 같은 digest (조회 실패는 그대로 job 실패)
+          if [ -z "$REF_DIGEST" ]; then
+            echo "::error::${SRC}: 기준 이미지 digest 를 확인하지 못했습니다"; exit 1
+          fi
           for dst in "${targets[@]}"; do
-            d="$(digest "$dst")"
+            d="$(digest_strict "$dst")"
             if [ "$d" != "$REF_DIGEST" ]; then
               echo "::error::${SRC}: digest 확인 실패 (${d:-없음} != ${REF_DIGEST})"; exit 1
             fi
