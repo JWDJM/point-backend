@@ -23,27 +23,76 @@ jobs:
     runs-on: ubuntu-latest
     strategy:
       matrix: { module: [db-migration, user-service, point-command, point-query, event-service] }
+    env:
+      AWS_REGION: ap-northeast-2
+      AR_LOCATION: asia-northeast3
+    outputs:
+      # bump-infra 가 같은 태그를 쓰도록 넘긴다 (모든 matrix 가 같은 값)
+      image-tag: ${{ steps.meta.outputs.tag }}
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: 이미지 태그 결정 (sha-<커밋 7자리>, 불변 태그)
+        id: meta
+        run: echo "tag=sha-${GITHUB_SHA::7}" >> "$GITHUB_OUTPUT"
       - name: Build image
-        run: docker build -f ${{ matrix.module }}/Dockerfile --build-arg MODULE=${{ matrix.module }} -t app:${{ github.sha }} .
+        run: docker build -f "${{ matrix.module }}/Dockerfile" --build-arg MODULE=${{ matrix.module }} -t "${{ matrix.module }}:${{ steps.meta.outputs.tag }}" .
       - name: Trivy scan (CRITICAL 시 실패)
         uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0 (커밋 SHA 고정: 태그 변조 대비)
-        with: { image-ref: "app:${{ github.sha }}", severity: CRITICAL, exit-code: "1" }
+        with: { image-ref: "${{ matrix.module }}:${{ steps.meta.outputs.tag }}", severity: CRITICAL, exit-code: "1" }
       # 클라우드 변수(GitHub Variables)가 설정되기 전에는 인증·푸시를 건너뛴다 (빌드·스캔만 검증)
       - name: AWS 인증 (OIDC)
+        id: aws
         if: vars.AWS_ECR_ROLE_ARN != ''
-        uses: aws-actions/configure-aws-credentials@v6
-        with: { role-to-assume: "${{ vars.AWS_ECR_ROLE_ARN }}", aws-region: ap-northeast-2 }
+        uses: aws-actions/configure-aws-credentials@45666896f5d8e0f10ae255413f3a4cdd03bdc8f5 # v6.3.1
+        with:
+          role-to-assume: ${{ vars.AWS_ECR_ROLE_ARN }}
+          aws-region: ${{ env.AWS_REGION }}
+          mask-aws-account-id: true   # public 레포: 계정 ID 를 로그에서 *** 로 가린다
+      - name: ECR 로그인
+        id: ecr
+        if: steps.aws.outcome == 'success'
+        uses: aws-actions/amazon-ecr-login@7290e214a610b32bc0eef81748948b6d466a8783 # v2.2.0
       - name: GCP 인증 (Workload Identity Federation)
+        id: gcp
         if: vars.GCP_WIF_PROVIDER != ''
-        uses: google-github-actions/auth@v3
+        uses: google-github-actions/auth@7c6bc770dae815cd3e89ee6cdf493a5fab2cc093 # v3.0.0
         with:
           workload_identity_provider: ${{ vars.GCP_WIF_PROVIDER }}
           service_account: ${{ vars.GCP_AR_SA }}
-      - name: 이중 푸시 — ECR + Artifact Registry (ADR-0010)
+          token_format: access_token   # docker login 에 쓸 단기 토큰 (기본 1시간)
+      - name: Artifact Registry 로그인
+        if: steps.gcp.outcome == 'success'
+        env: { AR_TOKEN: "${{ steps.gcp.outputs.access_token }}" }
+        run: echo "$AR_TOKEN" | docker login -u oauth2accesstoken --password-stdin "https://${AR_LOCATION}-docker.pkg.dev"
+      # 이중 푸시 (ADR-0010: DR 경로가 AWS 를 참조하지 않도록 GCP 에도 같은 이미지를 둔다)
+      # 저장소가 IMMUTABLE 이라 같은 태그를 다시 push 하면 실패한다 → Re-run 시 이미 있는 태그는 건너뛴다
+      - name: ECR push
+        if: steps.ecr.outcome == 'success'
+        env:
+          REGISTRY: ${{ steps.ecr.outputs.registry }}
+          SRC: ${{ matrix.module }}:${{ steps.meta.outputs.tag }}
         run: |
-          echo "TODO: docker tag/push → ECR, asia-northeast3-docker.pkg.dev/<project>/point-apps"
+          DST="${REGISTRY}/${SRC}"
+          if docker manifest inspect "$DST" > /dev/null 2>&1; then
+            echo "이미 있음, 건너뜀: ${SRC} (ECR)"; exit 0
+          fi
+          docker tag "$SRC" "$DST"
+          docker push "$DST"
+      - name: Artifact Registry push
+        if: steps.gcp.outcome == 'success'
+        env:
+          GCP_PROJECT_ID: ${{ vars.GCP_PROJECT_ID }}
+          SRC: ${{ matrix.module }}:${{ steps.meta.outputs.tag }}
+        run: |
+          if [ -z "$GCP_PROJECT_ID" ]; then
+            echo "::error::vars.GCP_PROJECT_ID 가 비어 있습니다"; exit 1
+          fi
+          DST="${AR_LOCATION}-docker.pkg.dev/${GCP_PROJECT_ID}/point-apps/${SRC}"
+          if docker manifest inspect "$DST" > /dev/null 2>&1; then
+            echo "이미 있음, 건너뜀: ${SRC} (Artifact Registry)"; exit 0
+          fi
+          docker tag "$SRC" "$DST"
+          docker push "$DST"
 
   bump-infra:
     # 배포 결정은 point-infra 에서 (ADR-0012). 이 레포는 태그 bump PR 만 생성한다.
