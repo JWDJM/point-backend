@@ -138,10 +138,12 @@ jobs:
           echo "${SRC}: ${#targets[@]}곳 push 완료 (${REF_DIGEST})"
 
   bump-infra:
-    # 배포 결정은 point-infra 에서 (ADR-0012). 이 레포는 태그 bump PR 만 생성한다.
+    # 배포 결정은 point-infra 에서 (ADR-0012). 이 레포는 태그 bump PR 만 만든다 — 머지(=배포 승인)는 사람이 한다
     if: github.ref == 'refs/heads/main' && vars.INFRA_BOT_APP_ID != ''   # GitHub App 설정 전에는 건너뜀
     needs: build-push
     runs-on: ubuntu-latest
+    # 연속 머지 시 bump PR 생성이 겹치지 않게 순서대로
+    concurrency: { group: bump-infra, cancel-in-progress: false }
     steps:
       - name: GitHub App 토큰 (point-infra contents/pull-requests 권한만)
         id: app
@@ -150,11 +152,64 @@ jobs:
           app-id: ${{ vars.INFRA_BOT_APP_ID }}
           private-key: ${{ secrets.INFRA_BOT_PRIVATE_KEY }}
           repositories: point-infra
-      - uses: actions/checkout@v7
-        with: { repository: "${{ github.repository_owner }}/point-infra", token: "${{ steps.app.outputs.token }}" }
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: ${{ github.repository_owner }}/point-infra
+          token: ${{ steps.app.outputs.token }}
+      # newTag 줄만 point-infra scripts/ci/set-image-tag.py 로 바꾼다 (yq·kustomize edit 는 주석·서식·newName 까지 다시 씀)
+      # 실제로 push 한 레지스트리의 overlay 만 바꾼다 → 없는 태그를 가리키지 않게 (point-infra#84)
+      #   ECR → overlays/aws-dev, aws-prod / Artifact Registry → overlays/gcp-dr (event-service 는 DR 대상 아님, ADR-0004)
       - name: 이미지 태그 bump PR 생성
-        env: { GH_TOKEN: "${{ steps.app.outputs.token }}" }
+        env:
+          GH_TOKEN: ${{ steps.app.outputs.token }}
+          TAG: ${{ needs.build-push.outputs.image-tag }}
+          ECR_ON: ${{ vars.AWS_ECR_ROLE_ARN != '' }}
+          AR_ON: ${{ vars.GCP_WIF_PROVIDER != '' }}
+          APP_SLUG: ${{ steps.app.outputs.app-slug }}
+          INFRA_REPO: ${{ github.repository_owner }}/point-infra
+          SOURCE_COMMIT: ${{ github.server_url }}/${{ github.repository }}/commit/${{ github.sha }}
         run: |
-          TAG="sha-${GITHUB_SHA::7}"
-          echo "TODO: kustomize edit set image (overlays/aws: db-migration,user-service,point-command,point-query,event-service / overlays/gcp-dr: db-migration,user-service,point-command,point-query) → $TAG"
-          echo "TODO: git switch -c chore/bump-backend-$TAG && commit && gh pr create --title 'chore(k8s): bump backend images to $TAG'"
+          set -euo pipefail
+          [ -n "$TAG" ] || { echo "::error::build-push 의 image-tag 가 비어 있습니다"; exit 1; }
+          set_tag() {   # set_tag <overlay> <image...>
+            o=$1; shift
+            python3 scripts/ci/set-image-tag.py "k8s/overlays/$o/kustomization.yaml" "$TAG" "$@"
+          }
+          targets=""
+          if [ "$ECR_ON" = true ]; then
+            for o in aws-dev aws-prod; do
+              set_tag "$o" db-migration user-service point-command point-query event-service
+              targets="$targets $o"
+            done
+          fi
+          if [ "$AR_ON" = true ]; then
+            set_tag gcp-dr db-migration user-service point-command point-query
+            targets="$targets gcp-dr"
+          fi
+          if git diff --quiet; then echo "변경 없음 (이미 $TAG)"; exit 0; fi
+          git diff
+
+          branch="bot/bump-backend-$TAG"
+          bot_id=$(gh api "/users/${APP_SLUG}%5Bbot%5D" --jq .id)
+          git config user.name "${APP_SLUG}[bot]"
+          git config user.email "${bot_id}+${APP_SLUG}[bot]@users.noreply.github.com"
+          git switch -c "$branch"
+          git commit -qam "chore(k8s): backend 이미지 태그를 $TAG 로"
+          git push -q origin "$branch"
+          body="point-backend main 의 이미지를 배포 대상으로 올린다. 머지하면 ArgoCD 가 동기화한다.
+
+          - 원본 커밋: $SOURCE_COMMIT
+          - 태그: \`$TAG\`
+          - 대상 overlay:${targets}
+          - 이미지: db-migration, user-service, point-command, point-query, event-service (gcp-dr 은 event-service 제외)
+
+          자동 생성 PR (point-backend ci.yml bump-infra). 이미지 태그는 이 PR 로만 바꾼다."
+          url=$(gh pr create -R "$INFRA_REPO" --base main --head "$branch" \
+            --title "chore(k8s): backend 이미지 태그를 $TAG 로" --body "$body")
+          echo "bump PR: $url"
+          # 이전 backend bump PR 은 새 PR 로 대체 (머지가 쌓여 충돌하는 것을 막는다)
+          gh pr list -R "$INFRA_REPO" --state open --json number,headRefName \
+            --jq ".[] | select(.headRefName | startswith(\"bot/bump-backend-\")) | select(.headRefName != \"$branch\") | .number" |
+          while read -r n; do
+            gh pr close "$n" -R "$INFRA_REPO" --delete-branch --comment "새 bump PR 로 대체: $url"
+          done
