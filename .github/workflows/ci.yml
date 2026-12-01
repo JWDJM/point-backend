@@ -23,27 +23,119 @@ jobs:
     runs-on: ubuntu-latest
     strategy:
       matrix: { module: [db-migration, user-service, point-command, point-query, event-service] }
+    env:
+      AWS_REGION: ap-northeast-2
+      AR_LOCATION: asia-northeast3
+    outputs:
+      # bump-infra 가 같은 태그를 쓰도록 넘긴다 (모든 matrix 가 같은 값)
+      image-tag: ${{ steps.meta.outputs.tag }}
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: 이미지 태그 결정 (sha-<커밋 7자리>, 불변 태그)
+        id: meta
+        run: echo "tag=sha-${GITHUB_SHA::7}" >> "$GITHUB_OUTPUT"
       - name: Build image
-        run: docker build -f ${{ matrix.module }}/Dockerfile --build-arg MODULE=${{ matrix.module }} -t app:${{ github.sha }} .
+        run: docker build -f "${{ matrix.module }}/Dockerfile" --build-arg MODULE=${{ matrix.module }} -t "${{ matrix.module }}:${{ steps.meta.outputs.tag }}" .
       - name: Trivy scan (CRITICAL 시 실패)
         uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0 (커밋 SHA 고정: 태그 변조 대비)
-        with: { image-ref: "app:${{ github.sha }}", severity: CRITICAL, exit-code: "1" }
+        with: { image-ref: "${{ matrix.module }}:${{ steps.meta.outputs.tag }}", severity: CRITICAL, exit-code: "1" }
       # 클라우드 변수(GitHub Variables)가 설정되기 전에는 인증·푸시를 건너뛴다 (빌드·스캔만 검증)
       - name: AWS 인증 (OIDC)
+        id: aws
         if: vars.AWS_ECR_ROLE_ARN != ''
-        uses: aws-actions/configure-aws-credentials@v6
-        with: { role-to-assume: "${{ vars.AWS_ECR_ROLE_ARN }}", aws-region: ap-northeast-2 }
+        uses: aws-actions/configure-aws-credentials@45666896f5d8e0f10ae255413f3a4cdd03bdc8f5 # v6.3.1
+        with:
+          role-to-assume: ${{ vars.AWS_ECR_ROLE_ARN }}
+          aws-region: ${{ env.AWS_REGION }}
+          mask-aws-account-id: true   # public 레포: 계정 ID 를 로그에서 *** 로 가린다
+      - name: ECR 로그인
+        id: ecr
+        if: steps.aws.outcome == 'success'
+        uses: aws-actions/amazon-ecr-login@7290e214a610b32bc0eef81748948b6d466a8783 # v2.2.0
       - name: GCP 인증 (Workload Identity Federation)
+        id: gcp
         if: vars.GCP_WIF_PROVIDER != ''
-        uses: google-github-actions/auth@v3
+        uses: google-github-actions/auth@7c6bc770dae815cd3e89ee6cdf493a5fab2cc093 # v3.0.0
         with:
           workload_identity_provider: ${{ vars.GCP_WIF_PROVIDER }}
           service_account: ${{ vars.GCP_AR_SA }}
-      - name: 이중 푸시 — ECR + Artifact Registry (ADR-0010)
+          token_format: access_token   # docker login 에 쓸 단기 토큰 (기본 1시간)
+      - name: Artifact Registry 로그인
+        if: steps.gcp.outcome == 'success'
+        env: { AR_TOKEN: "${{ steps.gcp.outputs.access_token }}" }
+        run: echo "$AR_TOKEN" | docker login -u oauth2accesstoken --password-stdin "https://${AR_LOCATION}-docker.pkg.dev"
+      # 이중 푸시 (ADR-0010: DR 경로가 AWS 를 참조하지 않도록 GCP 에도 같은 이미지를 둔다)
+      # 저장소가 IMMUTABLE 이고 Re-run 시 다시 빌드한 이미지는 내용이 다를 수 있다 (베이스 이미지 태그가 가변).
+      # → 한 번만 push 하고 나머지는 레지스트리 간 복사해서, 두 곳이 항상 같은 digest 를 갖게 한다.
+      #   - 어디에도 없음: 새 빌드를 첫 대상(AR)에 push → 다른 대상(ECR)으로 복사
+      #   - 한쪽에만 있음(이전 실행이 중간에 실패): 이미 있는 이미지를 복사, 새 빌드는 push 하지 않음
+      #   - 양쪽에 있음: digest 가 다르면 실패
+      - name: 이중 push (ECR + Artifact Registry)
+        if: steps.ecr.outcome == 'success' || steps.gcp.outcome == 'success'
+        env:
+          SRC: ${{ matrix.module }}:${{ steps.meta.outputs.tag }}
+          ECR_ON: ${{ steps.ecr.outcome == 'success' }}
+          ECR_REGISTRY: ${{ steps.ecr.outputs.registry }}
+          AR_ON: ${{ steps.gcp.outcome == 'success' }}
+          GCP_PROJECT_ID: ${{ vars.GCP_PROJECT_ID }}
         run: |
-          echo "TODO: docker tag/push → ECR, asia-northeast3-docker.pkg.dev/<project>/point-apps"
+          set -euo pipefail
+          targets=()
+          if [ "$AR_ON" = "true" ]; then
+            if [ -z "$GCP_PROJECT_ID" ]; then
+              echo "::error::vars.GCP_PROJECT_ID 가 비어 있습니다"; exit 1
+            fi
+            targets+=("${AR_LOCATION}-docker.pkg.dev/${GCP_PROJECT_ID}/point-apps/${SRC}")
+          fi
+          if [ "$ECR_ON" = "true" ]; then
+            targets+=("${ECR_REGISTRY}/${SRC}")
+          fi
+
+          # manifest digest 만 출력. printf 로 감싸는 이유: buildx 버전에 따라 '{{.Manifest' 로 시작하는
+          # 형식은 Name·MediaType 이 섞인 보고서로 출력돼 레지스트리마다 문자열이 달라진다
+          digest_strict() { docker buildx imagetools inspect "$1" --format '{{printf "%s" .Manifest.Digest}}'; }
+          # 존재 확인용: 태그가 없으면 빈 문자열
+          digest() { digest_strict "$1" 2>/dev/null || true; }
+
+          # 이미 있는 이미지를 기준(REF)으로 삼는다
+          REF=""; REF_DIGEST=""
+          for dst in "${targets[@]}"; do
+            d="$(digest "$dst")"
+            [ -z "$d" ] && continue
+            if [ -z "$REF" ]; then
+              REF="$dst"; REF_DIGEST="$d"
+            elif [ "$d" != "$REF_DIGEST" ]; then
+              echo "::error::${SRC}: 두 레지스트리의 digest 가 다릅니다 (${REF_DIGEST} / ${d})"; exit 1
+            fi
+          done
+
+          if [ -z "$REF" ]; then
+            REF="${targets[0]}"
+            docker tag "$SRC" "$REF"
+            docker push "$REF"
+            REF_DIGEST="$(digest_strict "$REF")"
+          else
+            echo "${SRC}: 이미 push 된 이미지(${REF_DIGEST})를 기준으로 사용, 새 빌드는 push 하지 않음"
+          fi
+
+          for dst in "${targets[@]}"; do
+            [ "$dst" = "$REF" ] && continue
+            [ -n "$(digest "$dst")" ] && continue
+            # --prefer-index=false: 단일 manifest 를 index 로 감싸지 않고 그대로 복사 (digest 유지)
+            docker buildx imagetools create --prefer-index=false --tag "$dst" "$REF"
+          done
+
+          # 최종 확인: 모든 대상이 같은 digest (조회 실패는 그대로 job 실패)
+          if [ -z "$REF_DIGEST" ]; then
+            echo "::error::${SRC}: 기준 이미지 digest 를 확인하지 못했습니다"; exit 1
+          fi
+          for dst in "${targets[@]}"; do
+            d="$(digest_strict "$dst")"
+            if [ "$d" != "$REF_DIGEST" ]; then
+              echo "::error::${SRC}: digest 확인 실패 (${d:-없음} != ${REF_DIGEST})"; exit 1
+            fi
+          done
+          echo "${SRC}: ${#targets[@]}곳 push 완료 (${REF_DIGEST})"
 
   bump-infra:
     # 배포 결정은 point-infra 에서 (ADR-0012). 이 레포는 태그 bump PR 만 생성한다.
