@@ -31,9 +31,9 @@ jobs:
       image-tag: ${{ steps.meta.outputs.tag }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - name: 이미지 태그 결정 (sha-<커밋 7자리>, 불변 태그)
+      - name: 이미지 태그 결정 (dev-sha-<커밋 7자리>, 불변 태그 — prod 는 promote.yml 이 같은 이미지에 prod-sha-* 추가, point-infra#126)
         id: meta
-        run: echo "tag=sha-${GITHUB_SHA::7}" >> "$GITHUB_OUTPUT"
+        run: echo "tag=dev-sha-${GITHUB_SHA::7}" >> "$GITHUB_OUTPUT"
       - name: Build image
         run: docker build -f "${{ matrix.module }}/Dockerfile" --build-arg MODULE=${{ matrix.module }} -t "${{ matrix.module }}:${{ steps.meta.outputs.tag }}" .
       - name: Trivy scan (CRITICAL 시 실패)
@@ -156,60 +156,17 @@ jobs:
         with:
           repository: ${{ github.repository_owner }}/point-infra
           token: ${{ steps.app.outputs.token }}
-      # newTag 줄만 point-infra scripts/ci/set-image-tag.py 로 바꾼다 (yq·kustomize edit 는 주석·서식·newName 까지 다시 씀)
-      # 실제로 push 한 레지스트리의 overlay 만 바꾼다 → 없는 태그를 가리키지 않게 (point-infra#84)
-      #   ECR → overlays/aws-dev, aws-prod / Artifact Registry → overlays/gcp-dr (event-service 는 DR 대상 아님, ADR-0004)
-      - name: 이미지 태그 bump PR 생성
+      # dev bump: 머지된 이미지는 dev 에만 (prod 는 promote.yml, point-infra#126). 공용 스크립트가 newTag 줄만 바꾼다
+      #   ECR 에 push 했을 때만 (없는 태그를 가리키지 않게). gcp-dr 은 prod 를 따르므로 promote 에서 바꾼다
+      - name: dev 이미지 태그 bump PR 생성
+        if: vars.AWS_ECR_ROLE_ARN != ''
         env:
           GH_TOKEN: ${{ steps.app.outputs.token }}
           TAG: ${{ needs.build-push.outputs.image-tag }}
-          ECR_ON: ${{ vars.AWS_ECR_ROLE_ARN != '' }}
-          AR_ON: ${{ vars.GCP_WIF_PROVIDER != '' }}
           APP_SLUG: ${{ steps.app.outputs.app-slug }}
           INFRA_REPO: ${{ github.repository_owner }}/point-infra
           SOURCE_COMMIT: ${{ github.server_url }}/${{ github.repository }}/commit/${{ github.sha }}
         run: |
-          set -euo pipefail
           [ -n "$TAG" ] || { echo "::error::build-push 의 image-tag 가 비어 있습니다"; exit 1; }
-          set_tag() {   # set_tag <overlay> <image...>
-            o=$1; shift
-            python3 scripts/ci/set-image-tag.py "k8s/overlays/$o/kustomization.yaml" "$TAG" "$@"
-          }
-          targets=""
-          if [ "$ECR_ON" = true ]; then
-            for o in aws-dev aws-prod; do
-              set_tag "$o" db-migration user-service point-command point-query event-service
-              targets="$targets $o"
-            done
-          fi
-          if [ "$AR_ON" = true ]; then
-            set_tag gcp-dr db-migration user-service point-command point-query
-            targets="$targets gcp-dr"
-          fi
-          if git diff --quiet; then echo "변경 없음 (이미 $TAG)"; exit 0; fi
-          git diff
-
-          branch="bot/bump-backend-$TAG"
-          bot_id=$(gh api "/users/${APP_SLUG}%5Bbot%5D" --jq .id)
-          git config user.name "${APP_SLUG}[bot]"
-          git config user.email "${bot_id}+${APP_SLUG}[bot]@users.noreply.github.com"
-          git switch -c "$branch"
-          git commit -qam "chore(k8s): backend 이미지 태그를 $TAG 로"
-          git push -q origin "$branch"
-          body="point-backend main 의 이미지를 배포 대상으로 올린다. 머지하면 ArgoCD 가 동기화한다.
-
-          - 원본 커밋: $SOURCE_COMMIT
-          - 태그: \`$TAG\`
-          - 대상 overlay:${targets}
-          - 이미지: db-migration, user-service, point-command, point-query, event-service (gcp-dr 은 event-service 제외)
-
-          자동 생성 PR (point-backend ci.yml bump-infra). 이미지 태그는 이 PR 로만 바꾼다."
-          url=$(gh pr create -R "$INFRA_REPO" --base main --head "$branch" \
-            --title "chore(k8s): backend 이미지 태그를 $TAG 로" --body "$body")
-          echo "bump PR: $url"
-          # 이전 backend bump PR 은 새 PR 로 대체 (머지가 쌓여 충돌하는 것을 막는다)
-          gh pr list -R "$INFRA_REPO" --state open --json number,headRefName \
-            --jq ".[] | select(.headRefName | startswith(\"bot/bump-backend-\")) | select(.headRefName != \"$branch\") | .number" |
-          while read -r n; do
-            gh pr close "$n" -R "$INFRA_REPO" --delete-branch --comment "새 bump PR 로 대체: $url"
-          done
+          scripts/ci/open-bump-pr.sh backend "$TAG" \
+            aws-dev=db-migration,user-service,point-command,point-query,event-service
