@@ -1,0 +1,129 @@
+name: promote
+# dev 에서 검증한 이미지를 prod 로 승격한다 (point-infra#126, ADR-0023 "dev 에서 검증한 같은 이미지를 prod 에")
+#   1) 같은 이미지(digest)에 prod-sha-<커밋> 태그를 추가한다 — 재빌드 없음 (ECR, AR 켜져 있으면 AR 도)
+#   2) point-infra 에 prod bump PR (overlays/aws-prod, gcp-dr) — 머지 = prod 배포 승인
+# 태그를 먼저 붙이고 PR 을 만든다: PR 머지(→ ArgoCD) 때 이미지가 이미 있어야 한다
+# main 에서만 실행 (gha-ecr-push 역할이 ref:refs/heads/main 만 신뢰)
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "승격할 dev 태그 (예: dev-sha-1a2b3c4)"
+        required: true
+        type: string
+
+permissions:
+  contents: read
+  id-token: write     # OIDC (AWS, GCP)
+
+concurrency: { group: promote, cancel-in-progress: false }
+
+env:
+  AWS_REGION: ap-northeast-2
+  AR_LOCATION: asia-northeast3
+  # 이 레포의 이미지 전체. gcp-dr 은 event-service 제외 (DR 대상 아님, ADR-0004)
+  MODULES: db-migration user-service point-command point-query event-service
+  DR_MODULES: db-migration user-service point-command point-query
+
+jobs:
+  promote:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    steps:
+      - name: 입력 확인
+        id: meta
+        env: { IN: "${{ inputs.tag }}" }
+        run: |
+          [[ "$IN" =~ ^dev-sha-[0-9a-f]{7}$ ]] || { echo "::error::tag 는 dev-sha-<커밋 7자리> 형식이어야 합니다: $IN"; exit 1; }
+          echo "dev=$IN" >> "$GITHUB_OUTPUT"
+          echo "prod=prod-${IN#dev-}" >> "$GITHUB_OUTPUT"
+          echo "commit=${IN#dev-sha-}" >> "$GITHUB_OUTPUT"
+      - name: AWS 인증 (OIDC)
+        id: aws
+        if: vars.AWS_ECR_ROLE_ARN != ''
+        uses: aws-actions/configure-aws-credentials@45666896f5d8e0f10ae255413f3a4cdd03bdc8f5 # v6.3.1
+        with:
+          role-to-assume: ${{ vars.AWS_ECR_ROLE_ARN }}
+          aws-region: ${{ env.AWS_REGION }}
+          mask-aws-account-id: true
+      - name: ECR 로그인
+        id: ecr
+        if: steps.aws.outcome == 'success'
+        uses: aws-actions/amazon-ecr-login@7290e214a610b32bc0eef81748948b6d466a8783 # v2.2.0
+      - name: GCP 인증 (Workload Identity Federation)
+        id: gcp
+        if: vars.GCP_WIF_PROVIDER != ''
+        uses: google-github-actions/auth@7c6bc770dae815cd3e89ee6cdf493a5fab2cc093 # v3.0.0
+        with:
+          workload_identity_provider: ${{ vars.GCP_WIF_PROVIDER }}
+          service_account: ${{ vars.GCP_AR_SA }}
+          token_format: access_token
+      - name: Artifact Registry 로그인
+        if: steps.gcp.outcome == 'success'
+        env: { AR_TOKEN: "${{ steps.gcp.outputs.access_token }}" }
+        run: echo "$AR_TOKEN" | docker login -u oauth2accesstoken --password-stdin "https://${AR_LOCATION}-docker.pkg.dev"
+      # 레지스트리마다: dev 태그가 있어야 하고, prod 태그는 없으면 같은 digest 로 추가 / 있으면 digest 가 같아야 한다
+      - name: prod 태그 추가 (재빌드 없음)
+        id: tag
+        env:
+          DEV: ${{ steps.meta.outputs.dev }}
+          PROD: ${{ steps.meta.outputs.prod }}
+          ECR_ON: ${{ steps.ecr.outcome == 'success' }}
+          ECR_REGISTRY: ${{ steps.ecr.outputs.registry }}
+          AR_ON: ${{ steps.gcp.outcome == 'success' }}
+          GCP_PROJECT_ID: ${{ vars.GCP_PROJECT_ID }}
+        run: |
+          set -euo pipefail
+          [ "$ECR_ON" = true ] || { echo "::error::ECR 인증이 없어 승격할 수 없습니다 (vars.AWS_ECR_ROLE_ARN)"; exit 1; }
+          digest() { docker buildx imagetools inspect "$1" --format '{{printf "%s" .Manifest.Digest}}' 2>/dev/null || true; }
+          promote() {   # promote <레지스트리 경로 접두사> <모듈...>
+            prefix=$1; shift
+            # 일부만 승격되지 않게 dev 태그를 전부 먼저 확인한다
+            for m in "$@"; do
+              [ -n "$(digest "$prefix/$m:$DEV")" ] || { echo "::error::$m: $DEV 이미지가 없습니다 (아무것도 승격하지 않음)"; exit 1; }
+            done
+            for m in "$@"; do
+              src="$prefix/$m:$DEV"; dst="$prefix/$m:$PROD"
+              d=$(digest "$src")
+              p=$(digest "$dst")
+              if [ -z "$p" ]; then
+                # --prefer-index=false: 단일 manifest 를 index 로 감싸지 않고 그대로 복사 (digest 유지)
+                docker buildx imagetools create --prefer-index=false --tag "$dst" "$src"
+                p=$(digest "$dst")
+              fi
+              [ "$p" = "$d" ] || { echo "::error::$m: $PROD digest($p) 가 $DEV($d) 와 다릅니다"; exit 1; }
+              echo "$m: $PROD → $d"
+            done
+          }
+          promote "$ECR_REGISTRY" $MODULES
+          ar=false
+          if [ "$AR_ON" = true ]; then
+            [ -n "$GCP_PROJECT_ID" ] || { echo "::error::vars.GCP_PROJECT_ID 가 비어 있습니다"; exit 1; }
+            promote "${AR_LOCATION}-docker.pkg.dev/${GCP_PROJECT_ID}/point-apps" $DR_MODULES
+            ar=true
+          fi
+          echo "ar=$ar" >> "$GITHUB_OUTPUT"
+      - name: GitHub App 토큰 (point-infra contents/pull-requests 권한만)
+        id: app
+        uses: actions/create-github-app-token@v3
+        with:
+          app-id: ${{ vars.INFRA_BOT_APP_ID }}
+          private-key: ${{ secrets.INFRA_BOT_PRIVATE_KEY }}
+          repositories: point-infra
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: ${{ github.repository_owner }}/point-infra
+          token: ${{ steps.app.outputs.token }}
+      - name: prod 이미지 태그 bump PR 생성
+        env:
+          GH_TOKEN: ${{ steps.app.outputs.token }}
+          PROD: ${{ steps.meta.outputs.prod }}
+          AR: ${{ steps.tag.outputs.ar }}
+          APP_SLUG: ${{ steps.app.outputs.app-slug }}
+          INFRA_REPO: ${{ github.repository_owner }}/point-infra
+          SOURCE_COMMIT: ${{ github.server_url }}/${{ github.repository }}/commit/${{ steps.meta.outputs.commit }}
+        run: |
+          set -euo pipefail
+          specs=("aws-prod=${MODULES// /,}")
+          [ "$AR" = true ] && specs+=("gcp-dr=${DR_MODULES// /,}")
+          scripts/ci/open-bump-pr.sh backend "$PROD" "${specs[@]}"
