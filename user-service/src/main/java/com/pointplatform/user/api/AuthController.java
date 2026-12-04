@@ -8,7 +8,6 @@ import com.pointplatform.user.application.UserProfile;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.Email;
 import jakarta.validation.constraints.NotBlank;
-import jakarta.validation.constraints.Pattern;
 import jakarta.validation.constraints.Size;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
@@ -85,10 +84,10 @@ public class AuthController {
                 .build();
     }
 
-    /** 비밀번호: 영문·숫자 포함 8~64자, 공백 제외 ASCII (bcrypt 72바이트 제한 안쪽) */
+    /** 비밀번호 규칙은 PasswordPolicy (#58) — 조건별 에러 코드를 주려고 @Pattern 대신 서비스에서 확인한다 */
     public record SignupRequest(
             @NotBlank @Email @Size(max = 255) String email,
-            @NotBlank @Pattern(regexp = "^(?=.*[A-Za-z])(?=.*\\d)[\\x21-\\x7E]{8,64}$") String password,
+            @NotBlank String password,
             @NotBlank @Size(max = 30) String name) {}
 
     public record LoginRequest(@NotBlank @Size(max = 255) String email, @NotBlank @Size(max = 64) String password) {}

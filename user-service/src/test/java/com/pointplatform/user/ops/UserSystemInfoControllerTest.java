@@ -38,7 +38,7 @@ class UserSystemInfoControllerTest {
     @BeforeEach
     void login() throws Exception {
         String body = mvc.perform(post("/api/auth/signup").contentType(MediaType.APPLICATION_JSON)
-                        .content("{\"email\":\"%s@example.com\",\"password\":\"pass1234\",\"name\":\"운영\"}"
+                        .content("{\"email\":\"%s@example.com\",\"password\":\"Pass1234!\",\"name\":\"운영\"}"
                                 .formatted(UUID.randomUUID())))
                 .andExpect(status().isCreated())
                 .andReturn().getResponse().getContentAsString();
