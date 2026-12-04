@@ -1,6 +1,7 @@
 package com.pointplatform.user.application;
 
 import com.pointplatform.common.error.CommonErrorCode;
+import com.pointplatform.user.domain.PasswordPolicy;
 import com.pointplatform.user.domain.UserErrorCode;
 import com.pointplatform.common.error.BusinessException;
 import com.pointplatform.user.common.security.AuthProperties;
@@ -62,6 +63,7 @@ public class AuthService {
 
     @Transactional
     public AuthSession signup(String email, String password, String name) {
+        PasswordPolicy.validate(password);
         String normalized = normalizeEmail(email);
         long userId;
         try {

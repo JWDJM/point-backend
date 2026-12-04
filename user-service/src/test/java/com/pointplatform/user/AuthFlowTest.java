@@ -42,7 +42,7 @@ class AuthFlowTest {
     void 가입하면_바로_로그인되고_토큰으로_내_정보를_조회한다() throws Exception {
         MvcResult res = mvc.perform(post("/api/auth/signup").contentType(MediaType.APPLICATION_JSON)
                         .content("""
-                                {"email":"New.User@Example.COM","password":"pass1234","name":"새 사용자"}"""))
+                                {"email":"New.User@Example.COM","password":"Pass1234!","name":"새 사용자"}"""))
                 .andExpect(status().isCreated())
                 .andExpect(jsonPath("$.data.tokenType").value("Bearer"))
                 .andExpect(jsonPath("$.data.user.email").value("new.user@example.com"))
@@ -60,7 +60,7 @@ class AuthFlowTest {
         String hash = jdbc.queryForObject("""
                 SELECT c.password_hash FROM users.user_credential c JOIN users.app_user u ON u.id = c.user_id
                 WHERE u.email = 'new.user@example.com'""", String.class);
-        assertThat(hash).startsWith("{bcrypt}").doesNotContain("pass1234");
+        assertThat(hash).startsWith("{bcrypt}").doesNotContain("Pass1234!");
     }
 
     @Test
@@ -77,30 +77,48 @@ class AuthFlowTest {
 
     @Test
     void 같은_이메일은_대소문자가_달라도_중복_가입할_수_없다() throws Exception {
-        signup("dup@example.com", "pass1234").andExpect(status().isCreated());
-        signup("DUP@example.com", "other999")
+        signup("dup@example.com", "Pass1234!").andExpect(status().isCreated());
+        signup("DUP@example.com", "Other999!")
                 .andExpect(status().isConflict())
                 .andExpect(jsonPath("$.code").value("EMAIL_ALREADY_EXISTS"));
     }
 
     @Test
-    void 비밀번호_규칙에_맞지_않으면_400() throws Exception {
-        signup("weak1@example.com", "short1").andExpect(status().isBadRequest());     // 8자 미만
-        signup("weak2@example.com", "onlyletters").andExpect(status().isBadRequest()); // 숫자 없음
-        signup("weak3@example.com", "12345678").andExpect(status().isBadRequest());    // 영문 없음
-        signup("not-an-email", "pass1234").andExpect(status().isBadRequest());
+    void 비밀번호_규칙에_맞지_않으면_조건별_코드로_400() throws Exception {   // #58
+        weak("Pass 1234!", "PASSWORD_INVALID_CHARACTER");   // 공백
+        weak("Pass1234!가", "PASSWORD_INVALID_CHARACTER");  // 한글
+        weak("Pa1!", "PASSWORD_LENGTH");                     // 8자 미만
+        weak("Pa1!" + "x".repeat(61), "PASSWORD_LENGTH");    // 65자
+        weak("pass1234!", "PASSWORD_MISSING_UPPERCASE");
+        weak("PASS1234!", "PASSWORD_MISSING_LOWERCASE");
+        weak("Password!", "PASSWORD_MISSING_DIGIT");
+        weak("Pass1234", "PASSWORD_MISSING_SPECIAL");
+        signup("not-an-email", "Pass1234!").andExpect(status().isBadRequest());
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM users.app_user WHERE email LIKE 'weak%'", Integer.class)).isZero();
+    }
+
+    @Test
+    void 규칙_경계값은_통과한다() throws Exception {
+        signup("edge1@example.com", "Aa1!aaaa").andExpect(status().isCreated());                   // 8자
+        signup("edge2@example.com", "Aa1~" + "a".repeat(60)).andExpect(status().isCreated());      // 64자
+    }
+
+    @Test
+    void 로그인에는_가입_규칙을_적용하지_않는다() throws Exception {
+        // 데모 계정 demo1234! 는 대문자가 없지만(규칙 강화 전 가입자와 같은 경우) 로그인된다
+        login("demo1@point.local", "demo1234!").andExpect(status().isOk());
     }
 
     @Test
     void 비밀번호가_틀리거나_없는_계정이면_같은_오류() throws Exception {
-        signup("login@example.com", "pass1234").andExpect(status().isCreated());
-        login("login@example.com", "wrong1234")
+        signup("login@example.com", "Pass1234!").andExpect(status().isCreated());
+        login("login@example.com", "Wrong1234!")
                 .andExpect(status().isUnauthorized())
                 .andExpect(jsonPath("$.code").value("INVALID_CREDENTIALS"));
-        login("nobody@example.com", "pass1234")
+        login("nobody@example.com", "Pass1234!")
                 .andExpect(status().isUnauthorized())
                 .andExpect(jsonPath("$.code").value("INVALID_CREDENTIALS"));
-        login("LOGIN@example.com", "pass1234").andExpect(status().isOk());
+        login("LOGIN@example.com", "Pass1234!").andExpect(status().isOk());
     }
 
     @Test
@@ -113,7 +131,7 @@ class AuthFlowTest {
 
     @Test
     void refresh_token_은_한_번만_쓸_수_있고_로그아웃하면_폐기된다() throws Exception {
-        MvcResult signup = signup("rotate@example.com", "pass1234").andExpect(status().isCreated()).andReturn();
+        MvcResult signup = signup("rotate@example.com", "Pass1234!").andExpect(status().isCreated()).andReturn();
         Cookie first = signup.getResponse().getCookie("point_refresh");
         assertThat(first).isNotNull();
 
@@ -150,6 +168,12 @@ class AuthFlowTest {
     private org.springframework.test.web.servlet.ResultActions signup(String email, String password) throws Exception {
         return mvc.perform(post("/api/auth/signup").contentType(MediaType.APPLICATION_JSON)
                 .content("{\"email\":\"%s\",\"password\":\"%s\",\"name\":\"테스트\"}".formatted(email, password)));
+    }
+
+    private void weak(String password, String code) throws Exception {
+        signup("weak-" + code.toLowerCase() + "-" + password.length() + "@example.com", password)
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value(code));
     }
 
     private org.springframework.test.web.servlet.ResultActions login(String email, String password) throws Exception {
