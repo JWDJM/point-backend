@@ -14,7 +14,8 @@ import tools.jackson.databind.ObjectMapper;
 
 /**
  * 인증: {@code Authorization: Bearer <JWT>} 자체 검증 (libs/common JwtVerification).
- * 공개 경로: /api/system/point-command/** (운영 검증, OPS_API_ENABLED 로 제어), actuator.
+ * 공개 경로: actuator.
+ * 운영 검증 /api/system/point-command/** 는 로그인(JWT) 필요 (#57), OPS_API_ENABLED 로 끌 수 있다.
  */
 @Configuration
 public class SecurityConfig {
@@ -26,7 +27,7 @@ public class SecurityConfig {
                 .csrf(csrf -> csrf.disable())   // 쿠키 인증 없음 (Bearer 전용) → CSRF 대상 아님
                 .sessionManagement(s -> s.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
                 .authorizeHttpRequests(auth -> auth
-                        .requestMatchers("/api/system/point-command/**", "/actuator/**", "/error").permitAll()
+                        .requestMatchers("/actuator/**", "/error").permitAll()
                         .anyRequest().authenticated())
                 .oauth2ResourceServer(o -> o.jwt(Customizer.withDefaults()).authenticationEntryPoint(unauthorized))
                 .exceptionHandling(e -> e.authenticationEntryPoint(unauthorized))

@@ -27,7 +27,8 @@ import java.security.interfaces.RSAPublicKey;
  *   <li>운영: app.auth.public-key (JWT_PUBLIC_KEY, X.509 PEM)</li>
  *   <li>local: app.auth.jwk-set-uri → user-service /api/auth/jwks.json (임시 키, 받아온 키는 캐시)</li>
  * </ul>
- * 공개 경로: 운영 검증 API, 이벤트 현황, local 전용 이벤트 열기, actuator.
+ * 공개 경로: 이벤트 현황, local 전용 이벤트 열기, actuator.
+ * 운영 검증 /api/system/event/** 는 로그인(JWT) 필요 (#57).
  * 관리자 경로(/api/events/admin/**)는 JWT 대신 X-Admin-Token 으로 확인한다 (AdminApiGuard).
  */
 @Configuration
@@ -46,7 +47,7 @@ public class SecurityConfig {
                 .csrf(csrf -> csrf.disable())   // 쿠키 인증 없음 (Bearer 전용)
                 .sessionManagement(s -> s.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
                 .authorizeHttpRequests(auth -> auth
-                        .requestMatchers("/api/system/event/**", "/actuator/**", "/error").permitAll()
+                        .requestMatchers("/actuator/**", "/error").permitAll()
                         .requestMatchers("/api/events/admin/**").permitAll()   // AdminApiGuard 가 토큰 확인
                         .requestMatchers("/api/events/*/status").permitAll()
                         // LocalEventAdminController (@Profile("local")) — 운영에는 핸들러가 없어 404

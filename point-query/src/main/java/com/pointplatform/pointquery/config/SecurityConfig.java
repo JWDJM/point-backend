@@ -14,7 +14,8 @@ import tools.jackson.databind.ObjectMapper;
 
 /**
  * 인증: {@code Authorization: Bearer <JWT>} 자체 검증 (libs/common JwtVerification).
- * 공개 경로: /api/health (이용 가능 여부), /api/system/point-query/** (운영 검증, OPS_API_ENABLED 로 제어), actuator.
+ * 공개 경로: /api/health (이용 가능 여부), actuator.
+ * 운영 검증 /api/system/point-query/** (원장 집계 포함)는 로그인(JWT) 필요 (#57), OPS_API_ENABLED 로 끌 수 있다.
  */
 @Configuration
 public class SecurityConfig {
@@ -26,7 +27,7 @@ public class SecurityConfig {
                 .csrf(csrf -> csrf.disable())   // 쿠키 인증 없음 (Bearer 전용), 조회만 한다
                 .sessionManagement(s -> s.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
                 .authorizeHttpRequests(auth -> auth
-                        .requestMatchers("/api/health", "/api/system/point-query/**", "/actuator/**", "/error").permitAll()
+                        .requestMatchers("/api/health", "/actuator/**", "/error").permitAll()
                         .anyRequest().authenticated())
                 .oauth2ResourceServer(o -> o.jwt(Customizer.withDefaults()).authenticationEntryPoint(unauthorized))
                 .exceptionHandling(e -> e.authenticationEntryPoint(unauthorized))

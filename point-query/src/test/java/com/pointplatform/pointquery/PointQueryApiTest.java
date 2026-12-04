@@ -114,16 +114,23 @@ class PointQueryApiTest {
 
     @Test
     void 운영_API_는_서비스_접두어_경로() throws Exception {
-        mvc.perform(get("/api/system/point-query/whoami"))
+        mvc.perform(get("/api/system/point-query/whoami").header("Authorization", bearer("1")))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.service").value("point-query"));
-        mvc.perform(get("/api/system/point-query/info"))
+        mvc.perform(get("/api/system/point-query/info").header("Authorization", bearer("1")))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.database.status").value("UP"));
-        mvc.perform(get("/api/system/point-query/ledger"))
+        mvc.perform(get("/api/system/point-query/ledger").header("Authorization", bearer("1")))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.walletCount").value(1))
                 .andExpect(jsonPath("$.data.ledgerCount").value(1));
+    }
+
+    @Test
+    void 운영_API_는_로그인이_필요하다() throws Exception {   // #57 — 원장 집계를 익명에게 보이지 않는다
+        mvc.perform(get("/api/system/point-query/whoami")).andExpect(status().isUnauthorized());
+        mvc.perform(get("/api/system/point-query/info")).andExpect(status().isUnauthorized());
+        mvc.perform(get("/api/system/point-query/ledger")).andExpect(status().isUnauthorized());
     }
 
     @Test

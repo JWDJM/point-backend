@@ -105,7 +105,8 @@ class PointCommandApiTest {
     @Test
     void Redis_없이_기동하고_운영_API_는_Stream_을_DISABLED_로_보여준다() throws Exception {
         mvc.perform(get("/actuator/health/readiness")).andExpect(status().isOk());
-        mvc.perform(get("/api/system/point-command/info"))
+        mvc.perform(get("/api/system/point-command/info")).andExpect(status().isUnauthorized());   // #57
+        mvc.perform(get("/api/system/point-command/info").header("Authorization", bearer("1")))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.instance.service").value("point-command"))
                 .andExpect(jsonPath("$.data.database.status").value("UP"))
