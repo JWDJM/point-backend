@@ -18,7 +18,7 @@ public class QuizController {
         this.quizRewardService = quizRewardService;
     }
 
-    /** 202 당첨(지급 예정) / 200 낙첨 / 409 중복 / 410 마감 — api/openapi.yaml 과 동일 */
+    /** 202 당첨(지급 예정) / 200 낙첨 / 422 오답(참여 기회 소모) / 409 중복 / 410 마감 — api/openapi.yaml 과 동일 */
     @PostMapping("/{eventId}/answers")
     public ResponseEntity<ApiResponse<Void>> answer(@PathVariable String eventId,
                                                     @LoginUser long userId,
@@ -29,6 +29,7 @@ public class QuizController {
             case LOST -> HttpStatus.OK;
             case DUPLICATE -> HttpStatus.CONFLICT;
             case CLOSED -> HttpStatus.GONE;
+            case WRONG -> HttpStatus.UNPROCESSABLE_CONTENT;
         };
         return ResponseEntity.status(status).body(ApiResponse.of(result.name(), null, null));
     }

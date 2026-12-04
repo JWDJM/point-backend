@@ -22,6 +22,7 @@ class EventAdminServiceTest extends RedisTestSupport {
     private static final String EVENT = "evt-ops";
     private static final Instant NOW = Instant.parse("2026-12-01T01:00:00Z");
     private static final Instant ENDS = NOW.plus(Duration.ofHours(2));
+    private static final String ANSWER = "a";
 
     private final EventAdminService admin = new EventAdminService(redis, Clock.fixed(NOW, ZoneOffset.UTC));
     private final QuizRewardService quiz = new QuizRewardService(redis, Clock.fixed(NOW, ZoneOffset.UTC));
@@ -36,7 +37,7 @@ class EventAdminServiceTest extends RedisTestSupport {
 
     @Test
     void 생성하면_보상_Stream_을_등록하고_이벤트_키는_종료_후_1일에_만료된다() {
-        EventStatus status = admin.create(EVENT, 3, 700, ENDS);
+        EventStatus status = admin.create(EVENT, 3, 700, ENDS, ANSWER);
 
         assertThat(status.open()).isTrue();
         assertThat(status.remainingStock()).isEqualTo(3);
@@ -46,14 +47,14 @@ class EventAdminServiceTest extends RedisTestSupport {
 
         // TTL 은 생성 시점(실제 Redis 시계) 기준 상대값이라 몇 초 오차를 허용한다
         long expected = Instant.now().plus(Duration.between(NOW, ENDS.plus(Duration.ofDays(1)))).toEpochMilli();
-        for (String key : new String[]{EventKeys.stock(EVENT), EventKeys.amount(EVENT), EventKeys.ends(EVENT)}) {
+        for (String key : new String[]{EventKeys.stock(EVENT), EventKeys.amount(EVENT), EventKeys.ends(EVENT), EventKeys.answer(EVENT)}) {
             assertThat(expireTimeMillis(key)).as(key).isBetween(expected - 5_000, expected + 5_000);
         }
     }
 
     @Test
     void 참여자와_당첨자_Set_은_stock_과_같은_시각에_만료되고_보상_Stream_은_만료되지_않는다() {
-        admin.create(EVENT, 3, 700, ENDS);
+        admin.create(EVENT, 3, 700, ENDS, ANSWER);
 
         assertThat(quiz.submit(EVENT, 42L, "a")).isEqualTo(ClaimResult.WON);
 
@@ -65,7 +66,7 @@ class EventAdminServiceTest extends RedisTestSupport {
 
     @Test
     void 종료_시각이_지나면_재고가_남아_있어도_마감이다() {
-        admin.create(EVENT, 3, 700, ENDS);
+        admin.create(EVENT, 3, 700, ENDS, ANSWER);
         Clock afterEnd = Clock.fixed(ENDS, ZoneOffset.UTC);
 
         assertThat(new QuizRewardService(redis, afterEnd).submit(EVENT, 42L, "a")).isEqualTo(ClaimResult.CLOSED);
@@ -75,10 +76,10 @@ class EventAdminServiceTest extends RedisTestSupport {
 
     @Test
     void 한_번_쓴_id_로는_다시_만들_수_없고_기존_이벤트는_그대로다() {
-        admin.create(EVENT, 3, 700, ENDS);
+        admin.create(EVENT, 3, 700, ENDS, ANSWER);
         quiz.submit(EVENT, 42L, "a");
 
-        assertThatThrownBy(() -> admin.create(EVENT, 10, 100, ENDS)).isInstanceOf(EventAlreadyExistsException.class);
+        assertThatThrownBy(() -> admin.create(EVENT, 10, 100, ENDS, ANSWER)).isInstanceOf(EventAlreadyExistsException.class);
 
         EventStatus status = admin.status(EVENT);
         assertThat(status.remainingStock()).isEqualTo(2);
@@ -87,17 +88,27 @@ class EventAdminServiceTest extends RedisTestSupport {
     }
 
     @Test
+    void 정답은_정규화해서_저장하고_비어_있으면_거부한다() {
+        admin.create(EVENT, 3, 700, ENDS, " Pilot  Light ");
+        assertThat(redis.opsForValue().get(EventKeys.answer(EVENT))).isEqualTo("pilotlight");
+
+        assertThatThrownBy(() -> admin.create("evt-blank", 3, 700, ENDS, "\u3000 "))   // 전각 공백만
+                .isInstanceOf(IllegalArgumentException.class);
+        assertThat(redis.opsForSet().isMember(EventKeys.REWARD_STREAMS, EventKeys.rewards("evt-blank"))).isFalse();
+    }
+
+    @Test
     void 종료_시각이_지금_이전이면_거부한다() {
-        assertThatThrownBy(() -> admin.create(EVENT, 3, 700, NOW)).isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> admin.create(EVENT, 3, 700, NOW, ANSWER)).isInstanceOf(IllegalArgumentException.class);
         assertThat(redis.opsForSet().isMember(EventKeys.REWARD_STREAMS, EventKeys.rewards(EVENT))).isFalse();
     }
 
     @Test
     void local_초기화는_마감과_TTL_없이_참여자를_비우고_다시_연다() {
-        admin.create(EVENT, 3, 700, ENDS);
+        admin.create(EVENT, 3, 700, ENDS, ANSWER);
         quiz.submit(EVENT, 42L, "a");
 
-        EventStatus status = admin.resetForLocal(EVENT, 5, 500);
+        EventStatus status = admin.resetForLocal(EVENT, 5, 500, ANSWER);
 
         assertThat(status.open()).isTrue();
         assertThat(status.endsAt()).isNull();

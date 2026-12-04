@@ -4,6 +4,7 @@ import com.pointplatform.event.common.AdminApiGuard;
 import com.pointplatform.event.common.ApiResponse;
 import com.pointplatform.event.quiz.EventAdminService.EventStatus;
 import jakarta.validation.Valid;
+import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Pattern;
 import jakarta.validation.constraints.Positive;
@@ -36,12 +37,14 @@ public class EventAdminController {
             @PathVariable @Pattern(regexp = EVENT_ID_PATTERN) String eventId,
             @Valid @RequestBody CreateEventRequest request) {
         guard.check(token);
-        EventStatus status = service.create(eventId, request.stock(), request.amount(), request.endsAt().toInstant());
+        EventStatus status = service.create(eventId, request.stock(), request.amount(), request.endsAt().toInstant(), request.answer());
         return ResponseEntity.status(HttpStatus.CREATED).body(ApiResponse.of("CREATED", status, null));
     }
 
     /** Redis 키에 들어가므로 해시태그 문자({, })나 구분자(:)를 막는다 */
     static final String EVENT_ID_PATTERN = "^[A-Za-z0-9_-]{1,64}$";
 
-    public record CreateEventRequest(@Positive long stock, @Positive long amount, @NotNull OffsetDateTime endsAt) {}
+    /** answer: 퀴즈 정답 (#56). 대소문자·공백은 무시하고 비교한다 (QuizAnswers) */
+    public record CreateEventRequest(@Positive long stock, @Positive long amount, @NotNull OffsetDateTime endsAt,
+                                     @NotBlank String answer) {}
 }

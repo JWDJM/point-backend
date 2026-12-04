@@ -26,6 +26,7 @@ class QuizRewardServiceConcurrencyTest extends RedisTestSupport {
         service = new QuizRewardService(redis, CLOCK);
         redis.opsForValue().set(EventKeys.stock(EVENT), "3");
         redis.opsForValue().set(EventKeys.amount(EVENT), "500");
+        redis.opsForValue().set(EventKeys.answer(EVENT), "a");
     }
 
     private List<MapRecord<String, Object, Object>> rewards() {
@@ -89,5 +90,47 @@ class QuizRewardServiceConcurrencyTest extends RedisTestSupport {
 
         assertThat(rewards()).hasSize(1);
         assertThat(redis.hasKey(EventKeys.rewards("no-such-event"))).isFalse();
+    }
+
+    @Test
+    void 오답은_참여_기회를_쓰고_재고와_보상은_그대로다() {
+        assertThat(service.submit(EVENT, 7L, "b")).isEqualTo(ClaimResult.WRONG);
+        assertThat(service.submit(EVENT, 7L, "a")).isEqualTo(ClaimResult.DUPLICATE);   // 1인 1회
+
+        assertThat(redis.opsForValue().get(EventKeys.stock(EVENT))).isEqualTo("3");
+        assertThat(redis.opsForSet().isMember(EventKeys.participants(EVENT), "7")).isTrue();
+        assertThat(redis.hasKey(EventKeys.winners(EVENT))).isFalse();
+        assertThat(rewards()).isEmpty();
+    }
+
+    @Test
+    void 대소문자와_공백을_무시하고_비교한다() {
+        redis.opsForValue().set(EventKeys.answer(EVENT), QuizAnswers.normalize("Pilot Light"));
+
+        assertThat(service.submit(EVENT, 1L, "pilot light")).isEqualTo(ClaimResult.WON);
+        assertThat(service.submit(EVENT, 2L, " PILOTLIGHT ")).isEqualTo(ClaimResult.WON);
+        assertThat(service.submit(EVENT, 3L, "Ｐｉｌｏｔ\u3000Ｌｉｇｈｔ")).isEqualTo(ClaimResult.WON);   // 전각
+        assertThat(service.submit(EVENT, 4L, "pilot lite")).isEqualTo(ClaimResult.WRONG);
+    }
+
+    @Test
+    void 정답이_없는_이벤트에는_참여할_수_없다() {
+        redis.delete(EventKeys.answer(EVENT));
+
+        assertThat(service.submit(EVENT, 7L, "a")).isEqualTo(ClaimResult.CLOSED);
+        assertThat(redis.hasKey(EventKeys.participants(EVENT))).isFalse();
+    }
+
+    @Test
+    void 정답_오답이_섞여_동시에_제출되면_정답자_중에서만_재고만큼_당첨된다() throws Exception {
+        // 짝수 = 정답, 홀수 = 오답 (각 25명)
+        List<ClaimResult> results = runConcurrently(50, i -> () -> service.submit(EVENT, 1000 + i, i % 2 == 0 ? "a" : "b"));
+
+        assertThat(results).filteredOn(r -> r == ClaimResult.WRONG).hasSize(25);
+        assertThat(results).filteredOn(r -> r == ClaimResult.WON).hasSize(3);
+        assertThat(results).filteredOn(r -> r == ClaimResult.LOST).hasSize(22);
+        assertThat(redis.opsForSet().members(EventKeys.winners(EVENT)))
+                .allSatisfy(id -> assertThat(Long.parseLong(id) % 2).isZero());
+        assertThat(rewards()).hasSize(3);
     }
 }
