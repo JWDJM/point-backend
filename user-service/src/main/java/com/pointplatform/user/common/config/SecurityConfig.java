@@ -16,7 +16,8 @@ import org.springframework.security.web.SecurityFilterChain;
 
 /**
  * 인증: {@code Authorization: Bearer <JWT>} (RS256, common.security.JwtKeyConfig).
- * 공개 경로: /api/auth/** (가입·로그인·재발급·로그아웃·JWKS), /api/system/user/** (운영 검증, OPS_API_ENABLED 로 제어), actuator.
+ * 공개 경로: /api/auth/** (가입·로그인·재발급·로그아웃·JWKS), actuator.
+ * 운영 검증 /api/system/user/** 는 로그인(JWT) 필요 (#57), OPS_API_ENABLED 로 끌 수 있다.
  * (/api/health 는 point-query 가 응답한다 — ADR-0024. 관리자 API 는 event-service 에만 있다)
  */
 @Configuration
@@ -35,7 +36,7 @@ public class SecurityConfig {
                 .csrf(csrf -> csrf.disable())
                 .sessionManagement(s -> s.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
                 .authorizeHttpRequests(auth -> auth
-                        .requestMatchers("/api/auth/**", "/api/system/user/**", "/actuator/**", "/error").permitAll()
+                        .requestMatchers("/api/auth/**", "/actuator/**", "/error").permitAll()
                         .anyRequest().authenticated())
                 .oauth2ResourceServer(o -> o
                         .bearerTokenResolver(ignoreOnAuthEndpoints())

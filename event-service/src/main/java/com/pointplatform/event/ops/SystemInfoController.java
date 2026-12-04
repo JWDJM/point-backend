@@ -14,7 +14,7 @@ import java.util.Arrays;
  * 운영/인프라 검증용 읽기 전용 API (프론트 "시스템 상태" 화면).
  * DR 모드에서는 Gateway(HTTPRoute)가 /api/system/event/** 를 maintenance 로 라우팅해 503(EVENT_MAINTENANCE)을 준다 (ADR-0004).
  * 운영에서 끄려면 OPS_API_ENABLED=false.
- * TODO(#이슈): JWT 도입 시 관리자 권한으로 제한
+ * 로그인(JWT) 필요 (#57, SecurityConfig). 관리자 역할로 좁히는 것은 후속.
  */
 @RestController
 // 모든 서비스 공통 형식 /api/system/{서비스}/** (ADR-0024). DR 에서는 Gateway 가 maintenance 로 보내 503
