@@ -98,6 +98,15 @@ class EventAdminServiceTest extends RedisTestSupport {
     }
 
     @Test
+    void 정답이_없는_이벤트는_현황에서도_닫힘이다() {
+        admin.create(EVENT, 3, 700, ENDS, ANSWER);
+        redis.delete(EventKeys.answer(EVENT));   // 정답 필드 도입 전에 만든 이벤트
+
+        assertThat(admin.status(EVENT).open()).isFalse();
+        assertThat(quiz.submit(EVENT, 42L, "a")).isEqualTo(ClaimResult.CLOSED);
+    }
+
+    @Test
     void 종료_시각이_지금_이전이면_거부한다() {
         assertThatThrownBy(() -> admin.create(EVENT, 3, 700, NOW, ANSWER)).isInstanceOf(IllegalArgumentException.class);
         assertThat(redis.opsForSet().isMember(EventKeys.REWARD_STREAMS, EventKeys.rewards(EVENT))).isFalse();
