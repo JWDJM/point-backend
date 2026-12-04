@@ -117,8 +117,9 @@ paths:
         "202": { description: "당첨 (code=WON, 지급 예정 — 원장 반영은 비동기)", content: { application/json: { schema: { $ref: "#/components/schemas/ResultResponse" } } } }
         "401": { $ref: "#/components/responses/Unauthorized" }
         "200": { description: "낙첨 (code=LOST)", content: { application/json: { schema: { $ref: "#/components/schemas/ResultResponse" } } } }
+        "422": { description: "오답 (code=WRONG). 참여 기회를 소모한다 — 다시 내면 409. 대소문자·공백은 무시하고 비교", content: { application/json: { schema: { $ref: "#/components/schemas/ResultResponse" } } } }
         "409": { description: "중복 참여 (code=DUPLICATE)", content: { application/json: { schema: { $ref: "#/components/schemas/ResultResponse" } } } }
-        "410": { description: "이벤트 없음/마감 (code=CLOSED)", content: { application/json: { schema: { $ref: "#/components/schemas/ResultResponse" } } } }
+        "410": { description: "이벤트 없음/마감/정답 미설정 (code=CLOSED)", content: { application/json: { schema: { $ref: "#/components/schemas/ResultResponse" } } } }
         "503": { $ref: "#/components/responses/EventUnavailable" }
   /api/events/attendance:
     post:
@@ -147,6 +148,7 @@ paths:
         - { in: path, name: eventId, required: true, schema: { type: string } }
         - { in: query, name: stock, required: false, schema: { type: integer, format: int64, default: 3 } }
         - { in: query, name: amount, required: false, schema: { type: integer, format: int64, default: 500 } }
+        - { in: query, name: answer, required: false, schema: { type: string, default: "Pilot Light" } }
       responses:
         "200": { description: 초기화 후 현황, content: { application/json: { schema: { $ref: "#/components/schemas/EventStatusResponse" } } } }
   /api/events/admin/{eventId}:
@@ -164,7 +166,7 @@ paths:
         content: { application/json: { schema: { $ref: "#/components/schemas/CreateEventRequest" } } }
       responses:
         "201": { description: "생성 (code=CREATED)", content: { application/json: { schema: { $ref: "#/components/schemas/EventStatusResponse" } } } }
-        "400": { description: "입력 오류 (code=INVALID_REQUEST) — stock·amount 는 1 이상, endsAt 은 미래 시각", content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
+        "400": { description: "입력 오류 (code=INVALID_REQUEST) — stock·amount 는 1 이상, endsAt 은 미래 시각, answer 필수", content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
         "403": { description: "토큰 없음·불일치, 또는 서버에 ADMIN_API_TOKEN 미설정 (code=FORBIDDEN)", content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
         "409": { description: "이미 사용한 eventId (code=EVENT_ALREADY_EXISTS)", content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
   /api/health:
@@ -389,11 +391,12 @@ components:
             endsAt: { type: string, format: date-time, nullable: true, description: "참여 마감 시각 (UTC). local open 이벤트는 null (마감 없음)" }
     CreateEventRequest:
       type: object
-      required: [stock, amount, endsAt]
+      required: [stock, amount, endsAt, answer]
       properties:
         stock: { type: integer, format: int64, minimum: 1, description: 당첨 수량 }
         amount: { type: integer, format: int64, minimum: 1, description: 당첨 시 지급 포인트 }
         endsAt: { type: string, format: date-time, description: "참여 마감 시각 (미래, 예: 2026-12-01T12:00:00+09:00)" }
+        answer: { type: string, minLength: 1, description: "퀴즈 정답. 대소문자·모든 공백을 무시하고 비교한다 (예: Pilot Light = pilotlight)" }
     InstanceInfo:
       type: object
       required: [service, instance, profiles, drMode, rewardStreamEnabled, startedAt, uptimeSeconds, javaVersion]

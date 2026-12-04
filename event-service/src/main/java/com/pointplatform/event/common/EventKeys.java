@@ -14,6 +14,8 @@ public final class EventKeys {
     public static String amount(String eventId)       { return "event:{" + eventId + "}:amount"; }
     /** 참여 마감 시각 (epoch ms). 운영 생성 API 만 설정한다 (local open 은 마감 없음) */
     public static String ends(String eventId)         { return "event:{" + eventId + "}:ends"; }
+    /** 퀴즈 정답 (정규화된 문자열, #56). 이 키가 없으면 참여할 수 없다 (CLOSED) */
+    public static String answer(String eventId)       { return "event:{" + eventId + "}:answer"; }
     /** 퀴즈 당첨 보상 Stream → point-command 가 consumer group 으로 읽어 원장에 반영 */
     public static String rewards(String eventId)      { return "event:{" + eventId + "}:rewards"; }
 

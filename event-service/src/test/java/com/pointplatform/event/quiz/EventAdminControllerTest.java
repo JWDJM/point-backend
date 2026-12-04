@@ -37,7 +37,7 @@ class EventAdminControllerTest {
 
     private static final String TOKEN = "test-admin-token";
     private static final String BODY = """
-            {"stock": 3, "amount": 700, "endsAt": "2026-12-01T12:00:00+09:00"}
+            {"stock": 3, "amount": 700, "endsAt": "2026-12-01T12:00:00+09:00", "answer": "Pilot Light"}
             """;
 
     @DynamicPropertySource
@@ -60,7 +60,7 @@ class EventAdminControllerTest {
 
     @Test
     void 토큰이_맞으면_201_과_현황을_돌려준다() throws Exception {
-        when(service.create("evt-1", 3, 700, Instant.parse("2026-12-01T03:00:00Z"))).thenReturn(created());
+        when(service.create("evt-1", 3, 700, Instant.parse("2026-12-01T03:00:00Z"), "Pilot Light")).thenReturn(created());
 
         mvc.perform(post("/api/events/admin/evt-1").header(AdminApiGuard.HEADER, TOKEN)
                         .contentType(MediaType.APPLICATION_JSON).content(BODY))
@@ -78,12 +78,12 @@ class EventAdminControllerTest {
         mvc.perform(post("/api/events/admin/evt-1").header(AdminApiGuard.HEADER, "wrong")
                         .contentType(MediaType.APPLICATION_JSON).content(BODY))
                 .andExpect(status().isForbidden());
-        verify(service, never()).create(anyString(), anyLong(), anyLong(), any());
+        verify(service, never()).create(anyString(), anyLong(), anyLong(), any(), anyString());
     }
 
     @Test
     void 이미_쓴_id_면_409() throws Exception {
-        when(service.create(anyString(), anyLong(), anyLong(), any())).thenThrow(new EventAlreadyExistsException("evt-1"));
+        when(service.create(anyString(), anyLong(), anyLong(), any(), anyString())).thenThrow(new EventAlreadyExistsException("evt-1"));
 
         mvc.perform(post("/api/events/admin/evt-1").header(AdminApiGuard.HEADER, TOKEN)
                         .contentType(MediaType.APPLICATION_JSON).content(BODY))
@@ -92,10 +92,12 @@ class EventAdminControllerTest {
     }
 
     @Test
-    void 재고_0_마감_누락_잘못된_id_는_400() throws Exception {
+    void 재고_0_마감_정답_누락_잘못된_id_는_400() throws Exception {
         String[] badBodies = {
-                "{\"stock\": 0, \"amount\": 700, \"endsAt\": \"2026-12-01T12:00:00+09:00\"}",
-                "{\"stock\": 3, \"amount\": 700}"};
+                "{\"stock\": 0, \"amount\": 700, \"endsAt\": \"2026-12-01T12:00:00+09:00\", \"answer\": \"a\"}",
+                "{\"stock\": 3, \"amount\": 700, \"answer\": \"a\"}",
+                "{\"stock\": 3, \"amount\": 700, \"endsAt\": \"2026-12-01T12:00:00+09:00\"}",
+                "{\"stock\": 3, \"amount\": 700, \"endsAt\": \"2026-12-01T12:00:00+09:00\", \"answer\": \" \"}"};
         for (String body : badBodies) {
             mvc.perform(post("/api/events/admin/evt-1").header(AdminApiGuard.HEADER, TOKEN)
                             .contentType(MediaType.APPLICATION_JSON).content(body))
