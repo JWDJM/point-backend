@@ -1,6 +1,7 @@
 server:
   port: 8080
   shutdown: graceful
+  tomcat.mbeanregistry.enabled: true   # tomcat_threads_* 지표 (요청 스레드 포화 확인, 기본은 꺼져 있음)
 spring:
   application:
     name: user-service
@@ -25,4 +26,5 @@ app:
     cookie-secure: ${AUTH_COOKIE_SECURE:true}
 management:
   endpoints.web.exposure.include: health,info,prometheus
+  metrics.distribution.percentiles-histogram.http.server.requests: true   # p95·p99 지연 패널·알람용 _bucket 지표
   endpoint.health.probes.enabled: true

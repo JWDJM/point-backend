@@ -1,6 +1,7 @@
 server:
   port: 8082
   shutdown: graceful
+  tomcat.mbeanregistry.enabled: true   # tomcat_threads_* 지표 (요청 스레드 포화 확인, 기본은 꺼져 있음)
 spring:
   application:
     name: point-command
@@ -28,5 +29,6 @@ app:
     issuer: ${JWT_ISSUER:point-core}
 management:
   endpoints.web.exposure.include: health,info,prometheus
+  metrics.distribution.percentiles-histogram.http.server.requests: true   # p95·p99 지연 패널·알람용 _bucket 지표
   endpoint.health.probes.enabled: true       # readiness 그룹에는 Redis 가 없다 → Redis 장애로 트래픽이 끊기지 않는다
   health.redis.enabled: ${REWARD_STREAM_ENABLED:true}   # DR 에서 Redis 없음으로 /actuator/health 가 DOWN 이 되지 않게
