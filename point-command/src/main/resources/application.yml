@@ -16,6 +16,8 @@ spring:
     redis:   # 보상 Stream (event-service 와 같은 ElastiCache, ADR-0019) — 읽기만 한다. 연결은 첫 사용 때 맺는다
       host: ${REDIS_HOST:localhost}
       port: ${REDIS_PORT:6379}
+      ssl:
+        enabled: ${REDIS_SSL_ENABLED:false}   # ElastiCache 전송 암호화(TLS). 켜는 시점은 point-infra ConfigMap 이 정한다 (point-infra#197). 공인 CA 인증서라 truststore 설정 불필요
 app:
   reward-stream:
     enabled: ${REWARD_STREAM_ENABLED:true}   # gcp-dr 에서는 false (DR 에는 Redis 가 없다, ADR-0004)

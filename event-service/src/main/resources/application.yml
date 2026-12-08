@@ -11,6 +11,8 @@ spring:
     redis:
       host: ${REDIS_HOST:localhost}
       port: ${REDIS_PORT:6379}
+      ssl:
+        enabled: ${REDIS_SSL_ENABLED:false}   # ElastiCache 전송 암호화(TLS). 켜는 시점은 point-infra ConfigMap 이 정한다 (point-infra#197). 공인 CA 인증서라 truststore 설정 불필요
 app:
   attendance:
     reward-amount: ${ATTENDANCE_REWARD_AMOUNT:10}
