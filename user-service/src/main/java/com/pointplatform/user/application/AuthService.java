@@ -18,6 +18,7 @@ import org.springframework.security.oauth2.jwt.JwtEncoder;
 import org.springframework.security.oauth2.jwt.JwtEncoderParameters;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionTemplate;
 
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
@@ -37,6 +38,9 @@ import java.util.Optional;
  *   <li>access token: RS256 JWT (sub = 사용자 id), 짧은 수명</li>
  *   <li>refresh token: 랜덤 256bit, DB 에는 SHA-256 해시만. 재발급할 때마다 새 토큰으로 교체(rotation)</li>
  * </ul>
+ * 비밀번호 해시(bcrypt)는 CPU 를 많이 쓰고 오래 걸린다 → 가입·로그인은 bcrypt 를 트랜잭션 <b>밖</b>에서 하고,
+ * DB 쓰기만 짧은 트랜잭션으로 묶는다. 트랜잭션 안에서 하면 bcrypt 동안 DB 커넥션을 쥐고 있어서
+ * 부하 때 커넥션 풀(Hikari)이 바닥난다 (2026-12-09 prod 부하 테스트).
  */
 @Service
 public class AuthService {
@@ -48,44 +52,53 @@ public class AuthService {
     private final PasswordEncoder passwordEncoder;
     private final JwtEncoder jwtEncoder;
     private final AuthProperties props;
+    /** 같은 클래스 안에서 부르는 짧은 트랜잭션용 — @Transactional 은 자기 자신을 부를 때 적용되지 않는다 */
+    private final TransactionTemplate tx;
     /** 없는 이메일로 로그인해도 비밀번호 검증 시간을 똑같이 써서 가입 여부가 응답 시간으로 드러나지 않게 한다 */
     private final String dummyHash;
 
     public AuthService(UserRepository users, RefreshTokenRepository refreshTokens, PasswordEncoder passwordEncoder,
-                       JwtEncoder jwtEncoder, AuthProperties props) {
+                       JwtEncoder jwtEncoder, AuthProperties props, TransactionTemplate tx) {
         this.users = users;
         this.refreshTokens = refreshTokens;
         this.passwordEncoder = passwordEncoder;
         this.jwtEncoder = jwtEncoder;
         this.props = props;
+        this.tx = tx;
         this.dummyHash = passwordEncoder.encode("timing-equalizer");
     }
 
-    @Transactional
     public AuthSession signup(String email, String password, String name) {
         PasswordPolicy.validate(password);
         String normalized = normalizeEmail(email);
-        long userId;
-        try {
-            userId = users.insertUser(normalized, name.strip());
-        } catch (DuplicateKeyException e) {
-            throw new BusinessException(UserErrorCode.EMAIL_ALREADY_EXISTS);
-        }
-        users.insertCredential(userId, passwordEncoder.encode(password));
-        UserAccount user = users.findById(userId).orElseThrow();
-        return issue(user);
+        String hash = passwordEncoder.encode(password);   // bcrypt — 트랜잭션(커넥션) 밖에서
+        return tx.execute(status -> {
+            long userId;
+            try {
+                userId = users.insertUser(normalized, name.strip());
+            } catch (DuplicateKeyException e) {
+                throw new BusinessException(UserErrorCode.EMAIL_ALREADY_EXISTS);
+            }
+            users.insertCredential(userId, hash);
+            UserAccount user = users.findById(userId).orElseThrow();
+            return issue(user);
+        });
     }
 
-    @Transactional
     public AuthSession login(String email, String password) {
+        // 읽기는 쿼리마다 커넥션을 잠깐 빌렸다 바로 돌려준다 (트랜잭션 없음)
         Optional<UserAccount> user = users.findByEmail(normalizeEmail(email));
         String hash = user.flatMap(u -> users.findPasswordHash(u.id())).orElse(null);
+        // bcrypt — 커넥션을 쥐지 않은 상태에서
         boolean matches = passwordEncoder.matches(password, hash != null ? hash : dummyHash);
         if (user.isEmpty() || hash == null || !matches) {
             throw new BusinessException(UserErrorCode.INVALID_CREDENTIALS);
         }
-        refreshTokens.deleteStale(user.get().id());
-        return issue(user.get());
+        // 쓰기만 짧은 트랜잭션으로
+        return tx.execute(status -> {
+            refreshTokens.deleteStale(user.get().id());
+            return issue(user.get());
+        });
     }
 
     /** 쓴 refresh token 은 즉시 폐기하고 새로 발급한다 → 탈취된 토큰은 한 번밖에 못 쓴다 */
