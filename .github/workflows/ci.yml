@@ -36,9 +36,9 @@ jobs:
         run: echo "tag=dev-sha-${GITHUB_SHA::7}" >> "$GITHUB_OUTPUT"
       - name: Build image
         run: docker build -f "${{ matrix.module }}/Dockerfile" --build-arg MODULE=${{ matrix.module }} -t "${{ matrix.module }}:${{ steps.meta.outputs.tag }}" .
-      - name: Trivy scan (CRITICAL 시 실패)
+      - name: Trivy scan (CRITICAL·HIGH 중 패치 있는 것 시 실패, point-infra#400)
         uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0 (커밋 SHA 고정: 태그 변조 대비)
-        with: { image-ref: "${{ matrix.module }}:${{ steps.meta.outputs.tag }}", severity: CRITICAL, exit-code: "1" }
+        with: { image-ref: "${{ matrix.module }}:${{ steps.meta.outputs.tag }}", severity: "CRITICAL,HIGH", ignore-unfixed: true, exit-code: "1" }
       # 클라우드 변수(GitHub Variables)가 설정되기 전에는 인증·푸시를 건너뛴다 (빌드·스캔만 검증)
       - name: AWS 인증 (OIDC)
         id: aws
