@@ -7,7 +7,11 @@ RUN ./gradlew :${MODULE}:bootJar --no-daemon -x test
 
 # --- runtime (non-root) ---
 FROM eclipse-temurin:21-jre
-RUN useradd -r -u 10001 app
+# apt upgrade: 베이스 이미지 릴리스 사이에 나온 Ubuntu 보안 패치 (#74)
+RUN apt-get update \
+ && apt-get upgrade -y --no-install-recommends \
+ && rm -rf /var/lib/apt/lists/* \
+ && useradd -r -u 10001 app
 WORKDIR /app
 ARG MODULE
 COPY --from=build /workspace/${MODULE}/build/libs/*.jar app.jar
