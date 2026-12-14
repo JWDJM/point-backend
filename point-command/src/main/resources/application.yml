@@ -21,6 +21,7 @@ spring:
 app:
   reward-stream:
     enabled: ${REWARD_STREAM_ENABLED:true}   # gcp-dr 에서는 false (DR 에는 Redis 가 없다, ADR-0004)
+    dr-flag-url: ${DR_FLAG_URL:}   # aws-prod 만 설정 — DR 깃발이 "aws" 일 때만 보상 consumer 동작 (point-infra ADR-0031). 비우면 항상 동작
   dr-mode: ${DR_MODE:false}
   ops:
     enabled: ${OPS_API_ENABLED:true}    # /api/system/point-command/** 운영·인프라 검증 API (끄려면 false)
