@@ -2,6 +2,7 @@ package com.pointplatform.pointcommand.infra;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.data.domain.Range;
@@ -37,6 +38,7 @@ import java.util.concurrent.ConcurrentHashMap;
  *             그보다 오래된 항목만 XTRIM MINID 로 정리 (정확한 trim — 근사(~)는 작은 Stream 에서 아무것도 지우지 않을 수 있다)
  * 반영은 idempotency_key UNIQUE 로 1회만 일어나므로 at-least-once 로 충분하다.
  * DR(gcp-dr) 에는 Redis 가 없으므로 비활성화된다 (app.reward-stream.enabled=false).
+ * AWS 에서는 DR 깃발이 "aws" 일 때만 poll·reclaim 한다 ({@link DrFlagGate}, point-infra ADR-0031). trim 은 항상 한다.
  */
 @Component
 @ConditionalOnProperty(name = "app.reward-stream.enabled", havingValue = "true")
@@ -55,13 +57,23 @@ public class RewardStreamConsumer {
     private final String consumerName;
     private final Duration minIdle;
     private final int maxDeliveries;
+    private final DrFlagGate gate;
     /** consumer group 을 만든 Stream (재기동하면 다시 확인한다 — BUSYGROUP 은 무시) */
     private final Set<String> groupReady = ConcurrentHashMap.newKeySet();
 
+    /** 깃발 없이 항상 동작 (테스트용) */
+    public RewardStreamConsumer(StringRedisTemplate redis, RewardStreams rewardStreams, RewardMessageHandler handler,
+                                Clock clock, String consumerName, Duration minIdle, int maxDeliveries) {
+        this(redis, rewardStreams, handler, clock, consumerName, minIdle, maxDeliveries, DrFlagGate.alwaysOpen());
+    }
+
+    @Autowired
     public RewardStreamConsumer(StringRedisTemplate redis, RewardStreams rewardStreams, RewardMessageHandler handler,
                                 Clock clock, @Value("${HOSTNAME:point-command-local}") String consumerName,
                                 @Value("${app.reward-stream.min-idle:60s}") Duration minIdle,
-                                @Value("${app.reward-stream.max-deliveries:5}") int maxDeliveries) {
+                                @Value("${app.reward-stream.max-deliveries:5}") int maxDeliveries,
+                                DrFlagGate gate) {
+        this.gate = gate;
         this.redis = redis;
         this.streams = redis.opsForStream();
         this.rewardStreams = rewardStreams;
@@ -74,6 +86,9 @@ public class RewardStreamConsumer {
 
     @Scheduled(fixedDelayString = "${app.reward-stream.poll-delay:200ms}")
     public void poll() {
+        if (!gate.allowsConsume()) {
+            return;
+        }
         List<String> names = ready();
         if (names.isEmpty()) {
             return;
@@ -98,6 +113,9 @@ public class RewardStreamConsumer {
 
     @Scheduled(fixedDelayString = "${app.reward-stream.reclaim-delay:30s}")
     public void reclaim() {
+        if (!gate.allowsConsume()) {
+            return;
+        }
         for (String name : ready()) {
             PendingMessages pending = streams.pending(name, RewardStreams.GROUP, Range.unbounded(), BATCH);
             for (PendingMessage message : pending) {
